@@ -16,8 +16,13 @@ class Constants {
         const val KEYBOARD_TRANSLATION_TOP_OFFSET = 20
         const val KEYBOARD_TRANSLATION_BOTTOM_OFFSET = 40
         const val KEYBOARD_SCALE_INCREMENT = 50
-        const val KEYCODE_IGNORE = -1 // If this is assigned - commit label or small label
+        const val KEYCODE_IGNORE = -1 // Placeholder key code for short or long press to perform no action
         const val CLIPBOARD_MAX_SIZE = 10 // Define maximum clipboard size
+
+        // Key timing constants (milliseconds)
+        const val LONGPRESS_TIMEOUT_MS = 250L
+        const val REPEAT_START_DELAY_MS = 250L
+        const val REPEAT_INTERVAL_MS = 50L
 
         // Touch correction defaults (in pixels, applied after scaling)
         const val DEFAULT_TOUCH_CORRECTION_X = 0f

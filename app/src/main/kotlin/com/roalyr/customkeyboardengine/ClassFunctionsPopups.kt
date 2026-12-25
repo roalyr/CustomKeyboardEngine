@@ -2,6 +2,7 @@ package com.roalyr.customkeyboardengine
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -18,15 +19,19 @@ class ClassFunctionsPopups {
         private var errorPopupView: View? = null
 
         fun showErrorPopup(windowManager: WindowManager, context: Context, tag: String, message: String) {
-            // Remove existing popup to prevent duplicates
-            errorPopupView?.let {
-                windowManager.removeView(it)
-                errorPopupView = null
+            // Always log the error even if an overlay popup cannot be shown.
+            Log.e(tag, message)
+
+            // Remove existing popup safely to prevent duplicates
+            dismissErrorPopup(windowManager)
+
+            if (!Settings.canDrawOverlays(context)) {
+                return
             }
 
             // Inflate the custom error popup layout
             val inflater = LayoutInflater.from(context)
-            errorPopupView = inflater.inflate(R.layout.error_notification_view, null).apply {
+            val popupView = inflater.inflate(R.layout.error_notification_view, null).apply {
                 findViewById<TextView>(R.id.error_message).text = message
 
                 // Add click listener to a close button (e.g., ImageView with ID: error_close)
@@ -54,19 +59,24 @@ class ClassFunctionsPopups {
 
             try {
                 // Add the error popup to the WindowManager
-                windowManager.addView(errorPopupView, params)
-                // Pass the error to the log as well.
-                Log.e(tag, message)
+                windowManager.addView(popupView, params)
+                errorPopupView = popupView
             } catch (e: Exception) {
+                errorPopupView = null
                 Log.e(tag, "Error adding popup view: ${e.message}")
             }
         }
 
         // Function to dismiss the error popup manually
         private fun dismissErrorPopup(windowManager: WindowManager) {
-            errorPopupView?.let {
-                windowManager.removeView(it)
-                errorPopupView = null
+            val view = errorPopupView ?: return
+            errorPopupView = null
+            if (view.isAttachedToWindow) {
+                try {
+                    windowManager.removeView(view)
+                } catch (_: Exception) {
+                    // View may have already been detached by the window manager
+                }
             }
         }
     }

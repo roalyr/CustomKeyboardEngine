@@ -114,6 +114,36 @@ object SettingsManager {
      * @param onError Callback invoked if parsing fails (receives error message).
      * @return [KeyboardSettings] instance with user or default values (never null).
      */
+    /**
+     * Parses a JSON string into [KeyboardSettings], ignoring unknown keys and coercing defaults.
+     */
+    internal fun parseSettingsJson(content: String): KeyboardSettings {
+        return json.decodeFromString<KeyboardSettings>(content)
+    }
+
+    /**
+     * Loads settings from [userFile], invoking [fallbackProvider] if the file does not exist or fails to parse.
+     */
+    internal fun loadSettingsFromFile(
+        userFile: File,
+        fallbackProvider: () -> KeyboardSettings,
+        onError: (String) -> Unit
+    ): KeyboardSettings {
+        return if (userFile.exists()) {
+            try {
+                parseSettingsJson(userFile.readText())
+            } catch (e: Exception) {
+                onError(
+                    "Failed to parse ${Constants.SETTINGS_FILENAME} at ${userFile.absolutePath}: ${e.message}. " +
+                        "Falling back to defaults."
+                )
+                fallbackProvider()
+            }
+        } else {
+            fallbackProvider()
+        }
+    }
+
     fun loadSettings(
         context: Context,
         onError: (String) -> Unit
@@ -121,27 +151,12 @@ object SettingsManager {
         cachedSettings?.let { return it }
 
         val userFile = File(Constants.MEDIA_SETTINGS_FILE)
-        android.util.Log.d(TAG, "Looking for settings at: ${userFile.absolutePath}")
-        android.util.Log.d(TAG, "File exists: ${userFile.exists()}")
-        
-        val settings = if (userFile.exists()) {
-            try {
-                val content = userFile.readText()
-                android.util.Log.d(TAG, "Settings file size: ${content.length} chars")
-                json.decodeFromString<KeyboardSettings>(content)
-            } catch (e: Exception) {
-                onError(
-                    "Failed to parse ${Constants.SETTINGS_FILENAME} at ${userFile.absolutePath}: ${e.message}. " +
-                        "Falling back to defaults."
-                )
-                loadDefaultSettings(context, onError)
-            }
-        } else {
-            android.util.Log.d(TAG, "Settings file not found, using defaults")
-            loadDefaultSettings(context, onError)
-        }
+        val settings = loadSettingsFromFile(
+            userFile = userFile,
+            fallbackProvider = { loadDefaultSettings(context, onError) },
+            onError = onError
+        )
 
-        android.util.Log.d(TAG, "Loaded settings: $settings")
         cachedSettings = settings
         return settings
     }

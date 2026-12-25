@@ -1,9 +1,13 @@
 package com.roalyr.customkeyboardengine
 
 import android.content.ClipboardManager
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
@@ -12,9 +16,124 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.os.Handler
-import android.os.Looper
 import java.io.File
+
+/**
+ * Pure Kotlin helpers for key code mapping and key dispatch classification.
+ * Testable on JVM without Android framework services.
+ */
+internal object KeyDispatchLogic {
+    private val LABEL_TO_KEYCODE_MAP: Map<String, Int> = mapOf(
+        "a" to KeyEvent.KEYCODE_A,
+        "b" to KeyEvent.KEYCODE_B,
+        "c" to KeyEvent.KEYCODE_C,
+        "d" to KeyEvent.KEYCODE_D,
+        "e" to KeyEvent.KEYCODE_E,
+        "f" to KeyEvent.KEYCODE_F,
+        "g" to KeyEvent.KEYCODE_G,
+        "h" to KeyEvent.KEYCODE_H,
+        "i" to KeyEvent.KEYCODE_I,
+        "j" to KeyEvent.KEYCODE_J,
+        "k" to KeyEvent.KEYCODE_K,
+        "l" to KeyEvent.KEYCODE_L,
+        "m" to KeyEvent.KEYCODE_M,
+        "n" to KeyEvent.KEYCODE_N,
+        "o" to KeyEvent.KEYCODE_O,
+        "p" to KeyEvent.KEYCODE_P,
+        "q" to KeyEvent.KEYCODE_Q,
+        "r" to KeyEvent.KEYCODE_R,
+        "s" to KeyEvent.KEYCODE_S,
+        "t" to KeyEvent.KEYCODE_T,
+        "u" to KeyEvent.KEYCODE_U,
+        "v" to KeyEvent.KEYCODE_V,
+        "w" to KeyEvent.KEYCODE_W,
+        "x" to KeyEvent.KEYCODE_X,
+        "y" to KeyEvent.KEYCODE_Y,
+        "z" to KeyEvent.KEYCODE_Z,
+
+        "0" to KeyEvent.KEYCODE_0,
+        "1" to KeyEvent.KEYCODE_1,
+        "2" to KeyEvent.KEYCODE_2,
+        "3" to KeyEvent.KEYCODE_3,
+        "4" to KeyEvent.KEYCODE_4,
+        "5" to KeyEvent.KEYCODE_5,
+        "6" to KeyEvent.KEYCODE_6,
+        "7" to KeyEvent.KEYCODE_7,
+        "8" to KeyEvent.KEYCODE_8,
+        "9" to KeyEvent.KEYCODE_9,
+
+        " " to KeyEvent.KEYCODE_SPACE,
+        "." to KeyEvent.KEYCODE_PERIOD,
+        "," to KeyEvent.KEYCODE_COMMA,
+        ";" to KeyEvent.KEYCODE_SEMICOLON,
+        "'" to KeyEvent.KEYCODE_APOSTROPHE,
+        "/" to KeyEvent.KEYCODE_SLASH,
+        "\\" to KeyEvent.KEYCODE_BACKSLASH,
+        "`" to KeyEvent.KEYCODE_GRAVE,
+        "[" to KeyEvent.KEYCODE_LEFT_BRACKET,
+        "]" to KeyEvent.KEYCODE_RIGHT_BRACKET,
+        "-" to KeyEvent.KEYCODE_MINUS,
+        "=" to KeyEvent.KEYCODE_EQUALS
+    )
+
+    fun getKeycodeFromLabel(label: String): Int? = LABEL_TO_KEYCODE_MAP[label.lowercase()]
+
+    fun shouldIgnoreKey(code: Int?): Boolean = code == Constants.KEYCODE_IGNORE
+
+    fun isCustomKeyCode(code: Int?): Boolean {
+        return code != null && code in Constants.KEYCODE_OPEN_CLIPBOARD..Constants.KEYCODE_CLOSE_FLOATING_KEYBOARD
+    }
+}
+
+/**
+ * Pure Kotlin tracker for sticky Shift/Ctrl/Alt modifiers and Caps Lock state.
+ */
+internal class MetaStateTracker {
+    var isShiftOn: Boolean = false
+        private set
+    var isCtrlOn: Boolean = false
+        private set
+    var isAltOn: Boolean = false
+        private set
+    var isCapsLockOn: Boolean = false
+        private set
+    var metaState: Int = 0
+        private set
+
+    fun toggleShift() {
+        metaState = metaState xor KeyEvent.META_SHIFT_ON
+        isShiftOn = !isShiftOn
+    }
+
+    fun toggleCtrl() {
+        metaState = metaState xor KeyEvent.META_CTRL_ON
+        isCtrlOn = !isCtrlOn
+    }
+
+    fun toggleAlt() {
+        metaState = metaState xor KeyEvent.META_ALT_ON
+        isAltOn = !isAltOn
+    }
+
+    fun toggleCapsLock() {
+        isCapsLockOn = !isCapsLockOn
+    }
+
+    fun effectiveMetaState(): Int {
+        return if (isCapsLockOn) {
+            metaState or KeyEvent.META_CAPS_LOCK_ON
+        } else {
+            metaState
+        }
+    }
+
+    fun resetOneShot() {
+        metaState = 0
+        isShiftOn = false
+        isCtrlOn = false
+        isAltOn = false
+    }
+}
 
 class CustomKeyboardService : InputMethodService() {
 
@@ -38,18 +157,14 @@ class CustomKeyboardService : InputMethodService() {
     private var screenWidth: Int = 0
     private var screenHeight: Int = 0
 
-    private var isShiftPressed = false
-    private var isCtrlPressed = false
-    private var isAltPressed = false
-    private var isCapsPressed = false
+    private val metaTracker = MetaStateTracker()
+    private var modifiedMetaState = 0
 
-    private var metaState = 0 // Combined meta state
-    private var modifiedMetaState = 0 // Modified meta state for handling caps lock
+    private var lastConfig: Configuration? = null
 
     private lateinit var clipboardManager: ClipboardManager
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-        //Log.i(TAG, "System clipboard updated.")
-        updateClipboardMap() // Reflect updates in your clipboard keys
+        updateClipboardMap()
     }
     private var isClipboardOpen = false
 
@@ -57,12 +172,15 @@ class CustomKeyboardService : InputMethodService() {
 
     private var lastSettingsError: String? = null
 
-
     companion object {
         private const val TAG = "CustomKeyboardService"
+        private const val RELEVANT_CONFIG_CHANGES =
+            ActivityInfo.CONFIG_ORIENTATION or
+                ActivityInfo.CONFIG_SCREEN_SIZE or
+                ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or
+                ActivityInfo.CONFIG_DENSITY or
+                ActivityInfo.CONFIG_UI_MODE
     }
-
-
 
     ////////////////////////////////////////////
     // Init the keyboard
@@ -75,17 +193,23 @@ class CustomKeyboardService : InputMethodService() {
         initWindowManager()
         initClipboardManager()
         loadKeyboardSettings()
+        lastConfig = Configuration(resources.configuration)
         CustomKeyboardClipboard.ensureMapSize(Constants.CLIPBOARD_MAX_SIZE)
         super.onCreate()
     }
 
     private fun loadKeyboardSettings() {
+        var encounteredError = false
         settings = SettingsManager.loadSettings(this) { error ->
+            encounteredError = true
             if (error == lastSettingsError) return@loadSettings
             lastSettingsError = error
             Handler(Looper.getMainLooper()).post {
                 ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, error)
             }
+        }
+        if (!encounteredError) {
+            lastSettingsError = null
         }
     }
 
@@ -96,19 +220,30 @@ class CustomKeyboardService : InputMethodService() {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        recreateKeyboards()
-        // After rotating the screen - reposition the floating KB vertically within new limits.
-        translateVertFloatingKeyboard(floatingKeyboardPosY)
+        val diff = lastConfig?.diff(newConfig) ?: RELEVANT_CONFIG_CHANGES
+        lastConfig = Configuration(newConfig)
         super.onConfigurationChanged(newConfig)
+
+        if ((diff and RELEVANT_CONFIG_CHANGES) != 0) {
+            recreateKeyboards()
+            if (isFloatingKeyboardOpen) {
+                floatingKeyboardView?.post {
+                    floatingKeyboardHeight = floatingKeyboardView?.measuredHeight ?: floatingKeyboardHeight
+                    clampFloatingKeyboardPosition()
+                    updateFloatingKeyboard(invalidateView = false)
+                }
+            }
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
-        if (!restarting){
-            //Log.i(TAG, "Starting input view. Reloading layouts.")
+        if (!restarting) {
             reloadKeyboardLayouts()
-            recreateKeyboards()
-        } else {
-            //Log.i(TAG, "Restarting input view on the same editor. NOT Reloading layouts.")
+            if (inputView != null && canUpdateActiveViewsInPlace()) {
+                updateActiveViewsInPlace()
+            } else {
+                recreateKeyboards()
+            }
         }
         super.onStartInputView(info, restarting)
     }
@@ -130,43 +265,56 @@ class CustomKeyboardService : InputMethodService() {
     private fun initClipboardManager() {
         clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboardManager.addPrimaryClipChangedListener(clipboardListener)
-        //Log.i(TAG, "Clipboard listener registered.")
     }
 
     ////////////////////////////////////////////
     // Handle window creation and inflation
     private fun createInputView() {
-        inputView = null
         inputView = layoutInflater.inflate(R.layout.standard_keyboard_view, null)
     }
 
     private fun initWindowManager() {
-        if (::windowManager.isInitialized) return // Check if already initialized
+        if (::windowManager.isInitialized) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
     }
 
+    private fun getActivePrimaryKeyboardView(): CustomKeyboardView? {
+        return if (isFloatingKeyboard) floatingKeyboardView else keyboardView
+    }
+
+    private fun canUpdateActiveViewsInPlace(): Boolean {
+        return if (isFloatingKeyboard) {
+            floatingKeyboardView != null && serviceKeyboardView != null && isFloatingKeyboardOpen
+        } else {
+            keyboardView != null
+        }
+    }
+
+    private fun applyKeyboardToView(view: CustomKeyboardView?, customKeyboard: CustomKeyboard?) {
+        if (view == null || customKeyboard == null) return
+        view.updateKeyboard(customKeyboard)
+        view.updateSettings(settings)
+        view.updateMetaState(
+            metaTracker.isShiftOn,
+            metaTracker.isCtrlOn,
+            metaTracker.isAltOn,
+            metaTracker.isCapsLockOn
+        )
+        val clipboardKeys = customKeyboard.getAllKeys().filter { it.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY }
+        if (clipboardKeys.isNotEmpty()) {
+            CustomKeyboardClipboard.initializeClipboardKeys(clipboardKeys.map { it.id })
+            synchronizeClipboardKeys(view)
+        }
+        setKeyboardActionListener(view)
+    }
 
     private fun createKeyboardLayout(
-        rootView: View?,
-        keyboardView: CustomKeyboardView?,
-        isFloating: Boolean
+        keyboardView: CustomKeyboardView?
     ): CustomKeyboardView? {
         val layout = if (isClipboardOpen) getClipboardLayout() else getLanguageLayout()
 
         return layout?.let { (customKeyboard) ->
-            keyboardView?.updateKeyboard(customKeyboard)
-            keyboardView?.updateSettings(settings)
-
-            // Initialize and synchronize clipboard keys
-            val clipboardKeys = customKeyboard.getAllKeys().filter { it.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY }
-            CustomKeyboardClipboard.initializeClipboardKeys(clipboardKeys.map { it.id })
-            synchronizeClipboardKeys() // Synchronize right after initializing keys
-
-
-            if (keyboardView != null) {
-                setKeyboardActionListener(keyboardView)
-            }
-
+            applyKeyboardToView(keyboardView, customKeyboard)
             keyboardView
         } ?: run {
             val errorMsg = "No valid ${if (isClipboardOpen) "clipboard" else "language"} layout found."
@@ -175,10 +323,27 @@ class CustomKeyboardService : InputMethodService() {
         }
     }
 
+    private fun updateActiveViewsInPlace() {
+        val targetLayout = if (isClipboardOpen) getClipboardLayout()?.first else getLanguageLayout()?.first
+        val primaryView = getActivePrimaryKeyboardView()
+        if (targetLayout == null || primaryView == null) {
+            recreateKeyboards()
+            return
+        }
 
+        applyKeyboardToView(primaryView, targetLayout)
 
-
-
+        if (isFloatingKeyboard) {
+            serviceLayouts[Constants.LAYOUT_SERVICE_DEFAULT]?.first?.let { serviceKeyboard ->
+                applyKeyboardToView(serviceKeyboardView, serviceKeyboard)
+            }
+            floatingKeyboardView?.post {
+                floatingKeyboardHeight = floatingKeyboardView?.measuredHeight ?: floatingKeyboardHeight
+                clampFloatingKeyboardPosition()
+                updateFloatingKeyboard(invalidateView = false)
+            }
+        }
+    }
 
     private fun createFloatingKeyboard() {
         if (!Settings.canDrawOverlays(this)) {
@@ -189,8 +354,9 @@ class CustomKeyboardService : InputMethodService() {
 
         floatingKeyboardView = layoutInflater.inflate(R.layout.floating_keyboard_view, null) as? CustomKeyboardView
 
-        val keyboard = createKeyboardLayout(null, floatingKeyboardView, isFloating = true)
+        val keyboard = createKeyboardLayout(floatingKeyboardView)
         if (keyboard == null) {
+            floatingKeyboardView = null
             val errorMsg = "Failed to initialize floating keyboard."
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
             return
@@ -209,8 +375,13 @@ class CustomKeyboardService : InputMethodService() {
         try {
             windowManager.addView(floatingKeyboardView, params)
             isFloatingKeyboardOpen = true
-            floatingKeyboardView?.post { floatingKeyboardHeight = floatingKeyboardView?.measuredHeight ?: 0 }
+            floatingKeyboardView?.post {
+                floatingKeyboardHeight = floatingKeyboardView?.measuredHeight ?: 0
+                clampFloatingKeyboardPosition()
+                updateFloatingKeyboard(invalidateView = false)
+            }
         } catch (e: Exception) {
+            floatingKeyboardView = null
             val errorMsg = "Failed to add floating keyboard view: ${e.message}"
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
         }
@@ -223,9 +394,11 @@ class CustomKeyboardService : InputMethodService() {
             return null
         }
 
+        rootView.findViewById<View?>(R.id.service_keyboard_view)?.visibility = View.GONE
         keyboardView = rootView.findViewById(R.id.keyboard_view) as? CustomKeyboardView
-        val keyboard = createKeyboardLayout(rootView, keyboardView, isFloating = false)
+        keyboardView?.visibility = View.VISIBLE
 
+        val keyboard = createKeyboardLayout(keyboardView)
         if (keyboard == null) {
             val errorMsg = "Failed to initialize standard keyboard."
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
@@ -241,15 +414,14 @@ class CustomKeyboardService : InputMethodService() {
             return null
         }
 
+        rootView.findViewById<View?>(R.id.keyboard_view)?.visibility = View.GONE
         serviceKeyboardView = rootView.findViewById(R.id.service_keyboard_view) as? CustomKeyboardView
+        serviceKeyboardView?.visibility = View.VISIBLE
+
         serviceKeyboardView?.let { view ->
             val customKeyboardPair = serviceLayouts[Constants.LAYOUT_SERVICE_DEFAULT]
             if (customKeyboardPair != null) {
-                val (customKeyboard) = customKeyboardPair
-                view.updateKeyboard(customKeyboard)
-                view.updateSettings(settings)
-                setKeyboardActionListener(view)
-
+                applyKeyboardToView(view, customKeyboardPair.first)
             } else {
                 val errorMsg = "Service keyboard layout not found."
                 ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
@@ -262,31 +434,41 @@ class CustomKeyboardService : InputMethodService() {
         return rootView
     }
 
-
-
     ////////////////////////////////////////////
     // Unified method for keyboard switching
     private fun cycleLanguageLayout() {
+        if (languageLayouts.isEmpty()) {
+            reloadKeyboardLayouts()
+        }
+        if (languageLayouts.isEmpty()) return
+
         currentLanguageLayoutIndex = (currentLanguageLayoutIndex + 1) % languageLayouts.size
-        //Log.i(TAG, "Cycled to language layout index: $currentLanguageLayoutIndex")
-        reloadKeyboardLayouts() // Always reload to reflect changes
-        recreateKeyboards()
+        reloadKeyboardLayouts()
+        if (canUpdateActiveViewsInPlace()) {
+            updateActiveViewsInPlace()
+        } else {
+            recreateKeyboards()
+        }
     }
 
     private fun toggleClipboardLayout() {
-        isClipboardOpen = !isClipboardOpen // Toggle the current state
-        reloadKeyboardLayouts()
-        recreateKeyboards()
+        isClipboardOpen = !isClipboardOpen
+        if (languageLayouts.isEmpty() || serviceLayouts.isEmpty()) {
+            reloadKeyboardLayouts()
+        }
+        if (canUpdateActiveViewsInPlace()) {
+            updateActiveViewsInPlace()
+        } else {
+            recreateKeyboards()
+        }
     }
-
 
     private fun getLanguageLayout(): Pair<CustomKeyboard, Boolean>? {
         return languageLayouts.getOrNull(currentLanguageLayoutIndex)
     }
 
     private fun getClipboardLayout(): Pair<CustomKeyboard, Boolean>? {
-        // Replace with your clipboard layout logic
-        val clipboardLayout = serviceLayouts[Constants.LAYOUT_CLIPBOARD_DEFAULT] // Example: "clipboard_layout.json"
+        val clipboardLayout = serviceLayouts[Constants.LAYOUT_CLIPBOARD_DEFAULT]
         if (clipboardLayout == null) {
             Log.w(TAG, "Clipboard layout not found.")
         }
@@ -295,43 +477,43 @@ class CustomKeyboardService : InputMethodService() {
 
     private fun switchKeyboardMode() {
         isFloatingKeyboard = !isFloatingKeyboard
-        //Log.i(TAG, "Switched keyboard mode to ${if (isFloatingKeyboard) "Floating" else "Standard"}.")
-        reloadKeyboardLayouts() // Reload and apply the updated mode
+        reloadKeyboardLayouts()
         recreateKeyboards()
     }
 
-    private fun recreateKeyboards(){
+    private fun recreateKeyboards() {
         closeAllKeyboards()
         screenHeight = getScreenHeight()
         screenWidth = getScreenWidth()
 
-        inputView = if (isFloatingKeyboard) {
-            // Check width to prevent keyboard from crossing screen
-            if (floatingKeyboardWidth == 0) {
-                floatingKeyboardWidth = getScreenWidth()
-            }
-            if (floatingKeyboardWidth > screenWidth) {
-                floatingKeyboardWidth = getScreenWidth()
-            }
+        val rootView = if (inputView != null && (keyboardView != null || serviceKeyboardView != null)) {
+            inputView
+        } else {
             createInputView()
+            inputView
+        }
+
+        inputView = if (isFloatingKeyboard) {
+            if (floatingKeyboardWidth == 0 || floatingKeyboardWidth > screenWidth) {
+                floatingKeyboardWidth = screenWidth
+            }
+            if (rootView == null) createInputView()
             createServiceKeyboard()
             createFloatingKeyboard()
             inputView
         } else {
-            createInputView()
+            if (rootView == null) createInputView()
             createStandardKeyboard()
             inputView
         }
 
         inputView?.let {
             setInputView(it)
-        } ?: {
+        } ?: run {
             val errorMsg = "Error creating new input view"
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
         }
-        invalidateAllKeysOnAllKeyboards()
     }
-
 
     ////////////////////////////////////////////
     // Helper functions for closing keyboards
@@ -343,14 +525,15 @@ class CustomKeyboardService : InputMethodService() {
 
     private fun closeFloatingKeyboard() {
         floatingKeyboardView?.let { view ->
+            view.cancelAllEvents()
             if (isFloatingKeyboardOpen && ::windowManager.isInitialized) {
                 try {
                     windowManager.removeView(view)
-                    isFloatingKeyboardOpen = false
                 } catch (e: Exception) {
                     val errorMsg = "Error closing floating keyboard: ${e.message}"
                     ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
                 } finally {
+                    isFloatingKeyboardOpen = false
                     floatingKeyboardView = null
                 }
             }
@@ -359,14 +542,14 @@ class CustomKeyboardService : InputMethodService() {
 
     private fun closeStandardKeyboard() {
         keyboardView?.let { view ->
-            (view.parent as? ViewGroup)?.removeView(view)
+            view.cancelAllEvents()
             keyboardView = null
         }
     }
 
     private fun closeServiceKeyboard() {
         serviceKeyboardView?.let { view ->
-            (view.parent as? ViewGroup)?.removeView(view)
+            view.cancelAllEvents()
             serviceKeyboardView = null
         }
     }
@@ -379,12 +562,40 @@ class CustomKeyboardService : InputMethodService() {
         serviceKeyboardView?.invalidateAllKeys()
     }
 
+    private fun syncMetaStateToViews() {
+        val shift = metaTracker.isShiftOn
+        val ctrl = metaTracker.isCtrlOn
+        val alt = metaTracker.isAltOn
+        val caps = metaTracker.isCapsLockOn
+        keyboardView?.updateMetaState(shift, ctrl, alt, caps)
+        floatingKeyboardView?.updateMetaState(shift, ctrl, alt, caps)
+        serviceKeyboardView?.updateMetaState(shift, ctrl, alt, caps)
+    }
+
     ////////////////////////////////////////////
     // Helper functions for floating keyboard
-    private fun updateFloatingKeyboard() {
+    private fun clampFloatingKeyboardPosition() {
+        screenWidth = getScreenWidth()
+        screenHeight = getScreenHeight()
+
+        val maxOffsetX = (screenWidth / 2 - floatingKeyboardWidth / 2).coerceAtLeast(0)
+        floatingKeyboardPosX = floatingKeyboardPosX.coerceIn(-maxOffsetX, maxOffsetX)
+
+        val density = resources.displayMetrics.density
+        val bottomOffsetPx = (Constants.KEYBOARD_TRANSLATION_BOTTOM_OFFSET * density).toInt()
+        val coerceTop = (-(screenHeight / 2.0 - floatingKeyboardHeight / 2.0)).toInt()
+        val coerceBottom = (screenHeight / 2.0 - bottomOffsetPx - floatingKeyboardHeight / 2.0).toInt()
+        floatingKeyboardPosY = if (coerceTop <= coerceBottom) {
+            floatingKeyboardPosY.coerceIn(coerceTop, coerceBottom)
+        } else {
+            coerceTop
+        }
+    }
+
+    private fun updateFloatingKeyboard(invalidateView: Boolean = false) {
         if (isFloatingKeyboardOpen && ::windowManager.isInitialized) {
             floatingKeyboardView?.let { view ->
-                screenWidth = getScreenWidth() // Update screen width dynamically
+                screenWidth = getScreenWidth()
 
                 val params = WindowManager.LayoutParams(
                     floatingKeyboardWidth,
@@ -397,74 +608,57 @@ class CustomKeyboardService : InputMethodService() {
                 )
 
                 windowManager.updateViewLayout(view, params)
-                view.invalidateAllKeys()
+                if (invalidateView) {
+                    view.invalidateAllKeys()
+                }
             }
         }
     }
 
     private fun resizeFloatingKeyboard(increment: Int) {
         if (isFloatingKeyboardOpen) {
+            screenWidth = getScreenWidth()
             floatingKeyboardWidth = (floatingKeyboardWidth + increment)
                 .coerceIn(settings.keyboardMinimalWidth, screenWidth)
-
-            floatingKeyboardView?.let { view ->
-                val layoutParams = view.layoutParams as WindowManager.LayoutParams
-                layoutParams.width = floatingKeyboardWidth
-                windowManager.updateViewLayout(view, layoutParams)
+            clampFloatingKeyboardPosition()
+            updateFloatingKeyboard(invalidateView = true)
+            floatingKeyboardView?.post {
+                floatingKeyboardHeight = floatingKeyboardView?.measuredHeight ?: floatingKeyboardHeight
+                clampFloatingKeyboardPosition()
+                updateFloatingKeyboard(invalidateView = false)
             }
-            updateFloatingKeyboard()
         }
     }
 
     private fun translateFloatingKeyboard(xOffset: Int) {
         if (isFloatingKeyboardOpen) {
-            floatingKeyboardPosX = (floatingKeyboardPosX + xOffset).coerceIn(
-                -(screenWidth / 2 - floatingKeyboardWidth / 2),
-                (screenWidth / 2 - floatingKeyboardWidth / 2)
-            )
-            updateFloatingKeyboard()
+            floatingKeyboardPosX += xOffset
+            clampFloatingKeyboardPosition()
+            updateFloatingKeyboard(invalidateView = false)
         }
     }
 
     private fun translateVertFloatingKeyboard(yOffset: Int) {
         if (isFloatingKeyboardOpen) {
-            //Log.i(TAG, "translateVertFloatingKeyboard called with yOffset: $yOffset")
-
             floatingKeyboardPosY += yOffset
-            //Log.i(TAG, "Updated floatingKeyboardPosY: $floatingKeyboardPosY")
-            //Log.i(TAG, "Updated floatingKeyboardHEIGH: $floatingKeyboardHeight")
-
-            val density = resources.displayMetrics.density
-            val bottomOffsetPx = (Constants.KEYBOARD_TRANSLATION_BOTTOM_OFFSET * density).toInt()
-            //Log.i(TAG, "Calculated bottomOffsetPx: $bottomOffsetPx")
-
-            val coerceTop = (-(getScreenHeight() / 2.0 - floatingKeyboardHeight / 2.0)).toInt()
-            val coerceBottom = (getScreenHeight() / 2.0 - bottomOffsetPx - floatingKeyboardHeight / 2.0).toInt()
-            //Log.i(TAG, "Coerce limits - Top: $coerceTop, Bottom: $coerceBottom")
-
-            floatingKeyboardPosY = floatingKeyboardPosY.coerceIn(coerceTop, coerceBottom)
-            //Log.i(TAG, "Coerced floatingKeyboardPosY: $floatingKeyboardPosY")
-
-            updateFloatingKeyboard()
-        } else {
-            //Log.w(TAG, "translateVertFloatingKeyboard called but floating keyboard is not open.")
+            clampFloatingKeyboardPosition()
+            updateFloatingKeyboard(invalidateView = false)
         }
     }
 
-
+    @Suppress("DEPRECATION")
     private fun getScreenWidth(): Int {
         val displayMetrics = DisplayMetrics()
         windowManager.defaultDisplay.getMetrics(displayMetrics)
         return displayMetrics.widthPixels
     }
 
+    @Suppress("DEPRECATION")
     private fun getScreenHeight(): Int {
         val displayMetrics = DisplayMetrics()
         windowManager.defaultDisplay.getMetrics(displayMetrics)
         return displayMetrics.heightPixels
     }
-
-
 
     ////////////////////////////////////////////
     // Listeners
@@ -472,155 +666,110 @@ class CustomKeyboardService : InputMethodService() {
         keyboardView.setOnKeyboardActionListener(object : CustomKeyboardView.OnKeyboardActionListener {
 
             override fun onKey(code: Int?, label: CharSequence?) {
-                if (code != null){
-                    handleCustomKey(code, label)
+                if (KeyDispatchLogic.shouldIgnoreKey(code)) {
+                    return
+                }
+                if (code != null && handleCustomKey(code, label)) {
+                    return
                 }
                 when (code) {
                     KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> {
-                        metaState = toggleMetaState(metaState, KeyEvent.META_SHIFT_ON)
-                        isShiftPressed = !isShiftPressed
-                        keyboardView.updateMetaState(isShiftPressed, isCtrlPressed, isAltPressed, isCapsPressed)
+                        metaTracker.toggleShift()
+                        syncMetaStateToViews()
                     }
                     KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> {
-                        metaState = toggleMetaState(metaState, KeyEvent.META_CTRL_ON)
-                        isCtrlPressed = !isCtrlPressed
-                        keyboardView.updateMetaState(isShiftPressed, isCtrlPressed, isAltPressed, isCapsPressed)
+                        metaTracker.toggleCtrl()
+                        syncMetaStateToViews()
                     }
                     KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> {
-                        metaState = toggleMetaState(metaState, KeyEvent.META_ALT_ON)
-                        isAltPressed = !isAltPressed
-                        keyboardView.updateMetaState(isShiftPressed, isCtrlPressed, isAltPressed, isCapsPressed)
+                        metaTracker.toggleAlt()
+                        syncMetaStateToViews()
                     }
                     KeyEvent.KEYCODE_CAPS_LOCK -> {
-                        isCapsPressed = !isCapsPressed
-                        keyboardView.updateMetaState(isShiftPressed, isCtrlPressed, isAltPressed, isCapsPressed)
+                        metaTracker.toggleCapsLock()
+                        syncMetaStateToViews()
                     }
                     else -> {
-                        modifiedMetaState = if (isCapsPressed) {
-                            metaState or KeyEvent.META_CAPS_LOCK_ON
-                        } else {
-                            metaState
-                        }
+                        modifiedMetaState = metaTracker.effectiveMetaState()
                         handleKey(code, label)
-                        resetMetaStates()
-                        keyboardView.updateMetaState(isShiftPressed, isCtrlPressed, isAltPressed, isCapsPressed)
+                        metaTracker.resetOneShot()
+                        syncMetaStateToViews()
                     }
                 }
             }
         })
     }
 
-    private fun toggleMetaState(metaState: Int, metaFlag: Int): Int {
-        return metaState xor metaFlag // XOR toggles the state
-    }
-
-    private fun resetMetaStates() {
-        // Store those values in service class.
-        metaState = 0
-        isShiftPressed = false
-        isCtrlPressed = false
-        isAltPressed = false
-    }
-
     ////////////////////////////////////////////
     // Handle key events
     private fun handleKey(code: Int?, label: CharSequence?) {
-        //Log.d("Inject", "$code, $label, $modifiedMetaState")
+        // Defensive: KEYCODE_IGNORE or empty key performs no action.
+        if (KeyDispatchLogic.shouldIgnoreKey(code)) return
+        if (code == null && label.isNullOrBlank()) return
 
-        // Defensive: if the key has neither a usable code nor a label, do nothing.
-        val isIgnorableCode = (code == null || code == Constants.KEYCODE_IGNORE)
-        if (isIgnorableCode && label.isNullOrBlank()) return
-
-        // Manually apply metaState to the key event if key code is written in layout.
-        if (code != null && code != Constants.KEYCODE_IGNORE) {
+        if (code != null) {
             injectKeyEvent(code, modifiedMetaState)
+            return
+        }
+
+        val keyLabel = label?.toString() ?: return
+        val codeFromLabel = KeyDispatchLogic.getKeycodeFromLabel(keyLabel)
+        if (codeFromLabel != null) {
+            injectKeyEvent(codeFromLabel, modifiedMetaState)
         } else {
-            // If no key codes for a key - attempt to get key code from label.
-            if (label != null) { // Check if label is not null
-                val keyLabel = label.toString()
-                //Log.d("Inject", "$keyLabel, $modifiedMetaState")
-
-                val codeFromLabel = getKeycodeFromLabel(keyLabel)
-
-                if (codeFromLabel != null) {
-                    //Log.d("Inject", "$codeFromLabel, $modifiedMetaState")
-                    injectKeyEvent(codeFromLabel, modifiedMetaState)
-                } else {
-                    // If no key code found, commit label as text "as is".
-                    val finalKeyLabel = if (isShiftPressed || isCapsPressed) {
-                        resetMetaStates()
-                        keyboardView?.updateMetaState(isShiftPressed, isCtrlPressed, isAltPressed, isCapsPressed)
-                        keyLabel.uppercase()
-                    } else {
-                        keyLabel.lowercase()
-                    }
-                    currentInputConnection.commitText(finalKeyLabel, 1)
-                }
+            val finalKeyLabel = if (metaTracker.isShiftOn || metaTracker.isCapsLockOn) {
+                keyLabel.uppercase()
             } else {
-                // Handle cases where label is null (e.g., keys with icons)
+                keyLabel.lowercase()
             }
+            currentInputConnection?.commitText(finalKeyLabel, 1)
         }
     }
 
-    private fun handleCustomKey(code: Int?, label: CharSequence?)  {
-        // Handle custom key codes related to this application.
-        // Code is mandatory
-        if (code != null && code != Constants.KEYCODE_IGNORE) {
-            when (code) {
+    private fun handleCustomKey(code: Int?, label: CharSequence?): Boolean {
+        if (!KeyDispatchLogic.isCustomKeyCode(code)) return false
 
-                Constants.KEYCODE_CLOSE_FLOATING_KEYBOARD -> {
-                    if (isFloatingKeyboardOpen) {
-                        closeFloatingKeyboard()
-                    }
+        when (code) {
+            Constants.KEYCODE_CLOSE_FLOATING_KEYBOARD -> {
+                if (isFloatingKeyboardOpen) {
+                    closeFloatingKeyboard()
                 }
-
-                Constants.KEYCODE_OPEN_FLOATING_KEYBOARD -> {
-                    if (!isFloatingKeyboardOpen) {
-                        createFloatingKeyboard()
-                    }
-                }
-
-                Constants.KEYCODE_SWITCH_KEYBOARD_MODE -> switchKeyboardMode()
-                Constants.KEYCODE_ENLARGE_FLOATING_KEYBOARD -> resizeFloatingKeyboard(+settings.keyboardScaleIncrement)
-                Constants.KEYCODE_SHRINK_FLOATING_KEYBOARD -> resizeFloatingKeyboard(-settings.keyboardScaleIncrement)
-                Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_LEFT -> translateFloatingKeyboard(-settings.keyboardTranslationIncrement)
-                Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_RIGHT -> translateFloatingKeyboard(
-                    settings.keyboardTranslationIncrement
-                )
-
-                Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_UP -> translateVertFloatingKeyboard(-settings.keyboardTranslationIncrement)
-                Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_DOWN -> translateVertFloatingKeyboard(
-                    settings.keyboardTranslationIncrement
-                )
-
-                Constants.KEYCODE_CYCLE_LANGUAGE_LAYOUT -> {
-                    cycleLanguageLayout()
-                }
-
-                Constants.KEYCODE_CLIPBOARD_ENTRY -> {
-                    // Commit the label of the pressed key
-                    val text = label?.toString().orEmpty()
-                    if (text.isNotEmpty()) {
-                        currentInputConnection.commitText(text, 1)
-                    }
-                }
-                Constants.KEYCODE_CLIPBOARD_ERASE -> {
-                    CustomKeyboardClipboard.clearClipboard()
-                    invalidateAllKeysOnAllKeyboards()
-                }
-                Constants.KEYCODE_OPEN_CLIPBOARD -> {
-                    toggleClipboardLayout()
-                }
-
             }
+            Constants.KEYCODE_OPEN_FLOATING_KEYBOARD -> {
+                if (!isFloatingKeyboardOpen) {
+                    createFloatingKeyboard()
+                }
+            }
+            Constants.KEYCODE_SWITCH_KEYBOARD_MODE -> switchKeyboardMode()
+            Constants.KEYCODE_ENLARGE_FLOATING_KEYBOARD -> resizeFloatingKeyboard(+settings.keyboardScaleIncrement)
+            Constants.KEYCODE_SHRINK_FLOATING_KEYBOARD -> resizeFloatingKeyboard(-settings.keyboardScaleIncrement)
+            Constants.KEYCODE_ENLARGE_FLOATING_KEYBOARD_VERT,
+            Constants.KEYCODE_SHRINK_FLOATING_KEYBOARD_VERT -> {
+                // Reserved custom keycodes: consume safely without falling through to KeyEvent injection.
+            }
+            Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_LEFT -> translateFloatingKeyboard(-settings.keyboardTranslationIncrement)
+            Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_RIGHT -> translateFloatingKeyboard(settings.keyboardTranslationIncrement)
+            Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_UP -> translateVertFloatingKeyboard(-settings.keyboardTranslationIncrement)
+            Constants.KEYCODE_MOVE_FLOATING_KEYBOARD_DOWN -> translateVertFloatingKeyboard(settings.keyboardTranslationIncrement)
+            Constants.KEYCODE_CYCLE_LANGUAGE_LAYOUT -> cycleLanguageLayout()
+            Constants.KEYCODE_CLIPBOARD_ENTRY -> {
+                val text = label?.toString().orEmpty()
+                if (text.isNotEmpty()) {
+                    currentInputConnection?.commitText(text, 1)
+                }
+            }
+            Constants.KEYCODE_CLIPBOARD_ERASE -> {
+                CustomKeyboardClipboard.clearClipboard()
+                getActivePrimaryKeyboardView()?.let { synchronizeClipboardKeys(it) }
+            }
+            Constants.KEYCODE_OPEN_CLIPBOARD -> toggleClipboardLayout()
         }
+        return true
     }
-
 
     ////////////////////////////////////////////
     // Event injections
     private fun injectMetaModifierKeys(metaState: Int, action: Int) {
-        // Inject meta keys (SHIFT, CTRL, ALT) as separate key events
         if (metaState and KeyEvent.META_SHIFT_ON != 0) {
             injectKeyEventInternal(action, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
         }
@@ -633,131 +782,61 @@ class CustomKeyboardService : InputMethodService() {
     }
 
     private fun injectKeyEvent(keyCode: Int, metaState: Int) {
-        // Inject meta modifier keys down
         injectMetaModifierKeys(metaState, KeyEvent.ACTION_DOWN)
-        // Inject the main key event
         injectKeyEventInternal(KeyEvent.ACTION_DOWN, keyCode, metaState)
         injectKeyEventInternal(KeyEvent.ACTION_UP, keyCode, metaState)
-        // Inject meta modifier keys up
         injectMetaModifierKeys(metaState, KeyEvent.ACTION_UP)
     }
 
     private fun injectKeyEventInternal(action: Int, keyCode: Int, metaState: Int) {
-        val eventTime = System.currentTimeMillis()
+        val eventTime = SystemClock.uptimeMillis()
         val event = KeyEvent(eventTime, eventTime, action, keyCode, 0, metaState)
         currentInputConnection?.sendKeyEvent(event)
-    }
-
-
-    ////////////////////////////////////////////
-    // Handle primary key code lookup.
-    private fun getKeycodeFromLabel(label: String): Int? {
-        // Create a mapping of labels to key codes
-        val labelToKeycodeMap = mapOf(
-            "a" to KeyEvent.KEYCODE_A,
-            "b" to KeyEvent.KEYCODE_B,
-            "c" to KeyEvent.KEYCODE_C,
-            "d" to KeyEvent.KEYCODE_D,
-            "e" to KeyEvent.KEYCODE_E,
-            "f" to KeyEvent.KEYCODE_F,
-            "g" to KeyEvent.KEYCODE_G,
-            "h" to KeyEvent.KEYCODE_H,
-            "i" to KeyEvent.KEYCODE_I,
-            "j" to KeyEvent.KEYCODE_J,
-            "k" to KeyEvent.KEYCODE_K,
-            "l" to KeyEvent.KEYCODE_L,
-            "m" to KeyEvent.KEYCODE_M,
-            "n" to KeyEvent.KEYCODE_N,
-            "o" to KeyEvent.KEYCODE_O,
-            "p" to KeyEvent.KEYCODE_P,
-            "q" to KeyEvent.KEYCODE_Q,
-            "r" to KeyEvent.KEYCODE_R,
-            "s" to KeyEvent.KEYCODE_S,
-            "t" to KeyEvent.KEYCODE_T,
-            "u" to KeyEvent.KEYCODE_U,
-            "v" to KeyEvent.KEYCODE_V,
-            "w" to KeyEvent.KEYCODE_W,
-            "x" to KeyEvent.KEYCODE_X,
-            "y" to KeyEvent.KEYCODE_Y,
-            "z" to KeyEvent.KEYCODE_Z,
-
-            "0" to KeyEvent.KEYCODE_0,
-            "1" to KeyEvent.KEYCODE_1,
-            "2" to KeyEvent.KEYCODE_2,
-            "3" to KeyEvent.KEYCODE_3,
-            "4" to KeyEvent.KEYCODE_4,
-            "5" to KeyEvent.KEYCODE_5,
-            "6" to KeyEvent.KEYCODE_6,
-            "7" to KeyEvent.KEYCODE_7,
-            "8" to KeyEvent.KEYCODE_8,
-            "9" to KeyEvent.KEYCODE_9,
-
-            " " to KeyEvent.KEYCODE_SPACE,
-            "." to KeyEvent.KEYCODE_PERIOD,
-            "," to KeyEvent.KEYCODE_COMMA,
-            ";" to KeyEvent.KEYCODE_SEMICOLON,
-            "'" to KeyEvent.KEYCODE_APOSTROPHE,
-            "/" to KeyEvent.KEYCODE_SLASH,
-            "\\" to KeyEvent.KEYCODE_BACKSLASH,
-            "`" to KeyEvent.KEYCODE_GRAVE,
-            "[" to KeyEvent.KEYCODE_LEFT_BRACKET,
-            "]" to KeyEvent.KEYCODE_RIGHT_BRACKET,
-            "-" to KeyEvent.KEYCODE_MINUS,
-            "=" to KeyEvent.KEYCODE_EQUALS,
-        )
-        // Check if the label exists in the mapping
-        return labelToKeycodeMap[label.lowercase()] // Convert label to lowercase for case-insensitivity
     }
 
     ////////////////////////////////////////////
     // Clipboard management
     private fun updateClipboardMap() {
         val systemClipboardText = getClipboardText()
-        //Log.i(TAG, "System clipboard text: ${systemClipboardText ?: "null"}")
-
         if (systemClipboardText != null && !CustomKeyboardClipboard.containsValue(systemClipboardText)) {
             CustomKeyboardClipboard.addClipboardEntry(systemClipboardText)
-            //Log.i(TAG, "Added new clipboard entry.")
         }
 
-        // Invalidate and synchronize clipboard keys if they exist
-        if (keyboardView?.keyboard?.getAllKeys()?.any { it.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY } == true) {
-            synchronizeClipboardKeys()
-        } else {
-            //Log.i(TAG, "No clipboard keys found in the current layout.")
+        val activeView = getActivePrimaryKeyboardView() ?: return
+        if (activeView.keyboard?.getAllKeys()?.any { it.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY } == true) {
+            synchronizeClipboardKeys(activeView)
         }
     }
 
+    private fun synchronizeClipboardKeys(targetView: CustomKeyboardView) {
+        val allKeys = targetView.keyboard?.getAllKeys() ?: return
+        var changed = false
 
-    private fun synchronizeClipboardKeys() {
-        val allKeys = keyboardView?.keyboard?.getAllKeys() ?: emptyList()
-
-        // Synchronize clipboard keys using the map
         allKeys.forEach { key ->
             if (key.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY) {
-                val label = CustomKeyboardClipboard.getClipboardEntry(key.id) ?: ""
-                key.label = label
-                //Log.i(TAG, "Synchronized clipboard key ID ${key.id} with label: '$label'")
+                val newLabel = CustomKeyboardClipboard.getClipboardEntry(key.id) ?: ""
+                if (key.label != newLabel) {
+                    key.label = newLabel
+                    changed = true
+                }
             }
         }
-        invalidateAllKeysOnAllKeyboards()
+        if (changed) {
+            targetView.invalidateAllKeys()
+        }
     }
-
 
     private fun getClipboardText(): String? {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         return clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     }
 
-
     ////////////////////////////////////////////
     // Keyboard reloading
     private fun reloadKeyboardLayouts() {
-        // Reload settings on layout reload
         SettingsManager.reloadSettings()
         loadKeyboardSettings()
 
-        // Clear existing layouts
         languageLayouts.clear()
         serviceLayouts.clear()
 
@@ -768,42 +847,43 @@ class CustomKeyboardService : InputMethodService() {
         reloadLayouts(
             directory = languageDirectory,
             layoutType = "Language",
-            onFileParsed = { keyboard, fileName, isFallback ->
+            onFileParsed = { keyboard, _, isFallback ->
                 languageLayouts.add(Pair(keyboard, isFallback))
             },
-            onFallback = { fallbackLayout ->
-                languageLayouts.add(Pair(fallbackLayout, true))
-                Log.w(TAG, "Using fallback language layout.")
+            onFallback = {
+                if (languageLayouts.isEmpty()) {
+                    loadFallbackLayoutSafe("Language")?.let { fallback ->
+                        languageLayouts.add(Pair(fallback, true))
+                        Log.w(TAG, "Using fallback language layout.")
+                    }
+                }
             }
         )
 
-        // Reload service layouts
+        // Scan service directory once for both service and clipboard layouts
         reloadLayouts(
             directory = serviceDirectory,
             layoutType = "Service",
             onFileParsed = { keyboard, fileName, isFallback ->
                 serviceLayouts[fileName] = Pair(keyboard, isFallback)
             },
-            onFallback = { fallbackLayout ->
-                serviceLayouts[Constants.LAYOUT_SERVICE_DEFAULT] = Pair(fallbackLayout, true)
+            onFallback = { /* Individual fallbacks checked below */ }
+        )
+
+        if (!serviceLayouts.containsKey(Constants.LAYOUT_SERVICE_DEFAULT)) {
+            loadFallbackLayoutSafe("Service")?.let { fallback ->
+                serviceLayouts[Constants.LAYOUT_SERVICE_DEFAULT] = Pair(fallback, true)
                 Log.w(TAG, "Using fallback service layout.")
             }
-        )
+        }
 
-        // Reload clipboard layouts (stored in the same directory as service layouts)
-        reloadLayouts(
-            directory = serviceDirectory,
-            layoutType = "Clipboard",
-            onFileParsed = { keyboard, fileName, isFallback ->
-                serviceLayouts[fileName] = Pair(keyboard, isFallback)
-            },
-            onFallback = { fallbackLayout ->
-                serviceLayouts[Constants.LAYOUT_CLIPBOARD_DEFAULT] = Pair(fallbackLayout, true)
+        if (!serviceLayouts.containsKey(Constants.LAYOUT_CLIPBOARD_DEFAULT)) {
+            loadFallbackLayoutSafe("Clipboard")?.let { fallback ->
+                serviceLayouts[Constants.LAYOUT_CLIPBOARD_DEFAULT] = Pair(fallback, true)
                 Log.w(TAG, "Using fallback clipboard layout.")
             }
-        )
+        }
 
-        // Reset to a valid language layout index
         if (currentLanguageLayoutIndex >= languageLayouts.size || currentLanguageLayoutIndex < 0) {
             currentLanguageLayoutIndex = 0
         }
@@ -813,12 +893,12 @@ class CustomKeyboardService : InputMethodService() {
         directory: File,
         layoutType: String,
         onFileParsed: (CustomKeyboard, String, Boolean) -> Unit,
-        onFallback: (CustomKeyboard) -> Unit
+        onFallback: () -> Unit
     ) {
         if (!directory.exists() || !directory.isDirectory) {
             val errorMsg = "$layoutType layouts directory does not exist or is not a directory: ${directory.absolutePath}"
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
-            handleFallback(layoutType, onFallback)
+            onFallback()
             return
         }
 
@@ -828,42 +908,44 @@ class CustomKeyboardService : InputMethodService() {
             ?: emptyList()
 
         if (files.isEmpty()) {
-            handleFallback(layoutType, onFallback)
+            onFallback()
             return
         }
 
+        var parsedCount = 0
         files.forEach { file ->
             try {
                 CustomKeyboard.fromJsonFile(this, file, settings) { error ->
                     ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, error)
-                    handleFallback(layoutType, onFallback)
                 }?.let { keyboard ->
                     onFileParsed(keyboard, file.nameWithoutExtension, false)
+                    parsedCount++
                 }
             } catch (e: Exception) {
                 val parseError = "Failed to parse. ${e.message}"
                 ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, parseError)
-                handleFallback(layoutType, onFallback)
             }
+        }
+
+        if (parsedCount == 0) {
+            onFallback()
         }
     }
 
-
-    private fun handleFallback(layoutType: String, onFallback: (CustomKeyboard) -> Unit) {
-        try {
-            val fallbackLayout = when (layoutType) {
+    private fun loadFallbackLayoutSafe(layoutType: String): CustomKeyboard? {
+        return try {
+            when (layoutType) {
                 "Language" -> loadFallbackLayout(R.raw.keyboard_default, "language")
                 "Service" -> loadFallbackLayout(R.raw.keyboard_service, "service")
                 "Clipboard" -> loadFallbackLayout(R.raw.keyboard_clipboard_default, "clipboard")
                 else -> throw IllegalArgumentException("Unknown layout type: $layoutType")
             }
-            onFallback(fallbackLayout)
         } catch (e: Exception) {
             val errorMsg = "Failed to load fallback layout: ${e.message}"
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)
+            null
         }
     }
-
 
     /**
      * Loads a fallback keyboard layout from raw resources.
@@ -871,13 +953,12 @@ class CustomKeyboardService : InputMethodService() {
      * @param resourceId The raw resource ID of the JSON layout.
      * @param layoutName A descriptive name for the layout (used in error messages).
      * @return A [CustomKeyboard] instance parsed from the resource.
-     * @throws Exception if parsing fails or the resulting layout is null.
+     * @throws Exception if parsing fails.
      */
     private fun loadFallbackLayout(resourceId: Int, layoutName: String): CustomKeyboard {
         return try {
             val json = resources.openRawResource(resourceId).bufferedReader().use { it.readText() }
-            CustomKeyboard.fromJson(this, json, settings)
-                ?: throw Exception("Parsed fallback $layoutName layout is null")
+            CustomKeyboard.fromJson(json, settings)
         } catch (e: Exception) {
             val errorMsg = "Error loading fallback $layoutName layout: ${e.message}"
             ClassFunctionsPopups.showErrorPopup(windowManager, this, TAG, errorMsg)

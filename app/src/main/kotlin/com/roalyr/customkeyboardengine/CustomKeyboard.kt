@@ -1,6 +1,7 @@
 package com.roalyr.customkeyboardengine
 
 import android.content.Context
+import android.view.KeyEvent
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -52,7 +53,7 @@ data class Row(
  * @property keyWidth Optional width as percentage of row width.
  * @property keyHeight Optional height in DP.
  * @property logicalKeyGap Optional horizontal gap to next key as percentage of row width.
- * @property isRepeatable If true, key repeats when held.
+ * @property isRepeatable If true, key repeats when held (automatically overridden to false if long press is defined).
  * @property isModifier If true, key is rendered as a modifier key (e.g., Shift, Tab).
  * @property preserveLabelCase If true, label case is not changed by Shift or Caps Lock.
  * @property preserveSmallLabelCase If true, small label case is not changed by Shift or Caps Lock.
@@ -81,7 +82,70 @@ data class Key(
     var x: Float = 0f, // Logical X
     var y: Float = 0f,  // Logical Y
     var id: Int = 0 // Unique ID for each key
-)
+) {
+    /** True when this key defines a long-press key code or non-empty long-press label. */
+    val hasLongPress: Boolean
+        get() = keyCodeLongPress != null || !labelLongPress.isNullOrEmpty()
+
+    /** True only when the key is repeatable AND does not define a long-press action. */
+    val isEffectivelyRepeatable: Boolean
+        get() = (isRepeatable == true) && !hasLongPress
+}
+
+/**
+ * Pure helper to resolve displayed key label casing based on current meta state.
+ */
+object LabelCaseResolver {
+    private val metaKeyCodes = setOf(
+        KeyEvent.KEYCODE_SHIFT_LEFT,
+        KeyEvent.KEYCODE_SHIFT_RIGHT,
+        KeyEvent.KEYCODE_CTRL_LEFT,
+        KeyEvent.KEYCODE_CTRL_RIGHT,
+        KeyEvent.KEYCODE_ALT_LEFT,
+        KeyEvent.KEYCODE_ALT_RIGHT,
+        KeyEvent.KEYCODE_CAPS_LOCK
+    )
+
+    private fun isMetaKeyToggled(
+        code: Int?,
+        isShiftOn: Boolean,
+        isCtrlOn: Boolean,
+        isAltOn: Boolean,
+        isCapsLockOn: Boolean
+    ): Boolean {
+        return when (code) {
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> isShiftOn
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> isCtrlOn
+            KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> isAltOn
+            KeyEvent.KEYCODE_CAPS_LOCK -> isCapsLockOn
+            else -> false
+        }
+    }
+
+    fun resolve(
+        text: String?,
+        keyCode: Int?,
+        isModifier: Boolean?,
+        preserveCase: Boolean?,
+        isShiftOn: Boolean,
+        isCtrlOn: Boolean,
+        isAltOn: Boolean,
+        isCapsLockOn: Boolean
+    ): String? {
+        if (text == null || preserveCase == true) return text
+
+        val isMetaKey = keyCode != null && keyCode in metaKeyCodes
+        val isToggled = isMetaKeyToggled(keyCode, isShiftOn, isCtrlOn, isAltOn, isCapsLockOn)
+
+        return when {
+            isMetaKey && isToggled -> text.uppercase()
+            isMetaKey && !isToggled -> text.lowercase()
+            isModifier == true -> text
+            isShiftOn || isCapsLockOn -> text.uppercase()
+            else -> text.lowercase()
+        }
+    }
+}
 
 /**
  * User-overridable settings loaded from `settings.json`.
@@ -122,15 +186,21 @@ data class KeyboardSettings(
 /**
  * Manages keyboard layout structure, key positioning, and layout calculations.
  *
- * @property context Android context for resource access.
  * @property layout The root [KeyboardLayout] configuration.
+ * @property settings Optional user settings for defaults override.
  * @property rows Computed list of [Row] objects with calculated positions and dimensions.
  */
 class CustomKeyboard(
-    private val context: Context,
-    private val layout: KeyboardLayout, // Declare as a class property with `val`
-    private val settings: KeyboardSettings? = null // Optional user settings for defaults override
+    private val layout: KeyboardLayout,
+    private val settings: KeyboardSettings? = null
 ) {
+    /** Compatibility constructor accepting Android [Context]. */
+    constructor(
+        @Suppress("UNUSED_PARAMETER") context: Context,
+        layout: KeyboardLayout,
+        settings: KeyboardSettings? = null
+    ) : this(layout, settings)
+
     // Effective default values: Layout JSON > Settings > Constants
     private val effectiveDefaultKeyHeight: Float
         get() = layout.defaultKeyHeight ?: settings?.defaultKeyHeight ?: Constants.DEFAULT_KEY_HEIGHT
@@ -144,6 +214,9 @@ class CustomKeyboard(
     /** Pre-calculated rows with computed key positions and dimensions. */
     val rows: List<Row> = buildRows(layout)
 
+    /** Cached flat list of all keys in layout order to avoid per-touch allocations. */
+    private val allKeysCache: List<Key> = rows.flatMap { it.keys }
+
     /**
      * Total logical width of the keyboard (fixed at 100 logical units).
      */
@@ -151,24 +224,20 @@ class CustomKeyboard(
         get() = Constants.TOTAL_LOGICAL_WIDTH
 
     /**
-     * Total logical height of the keyboard, calculated as sum of all row heights and gaps.
+     * Total logical height of the keyboard, pre-computed as sum of all row heights and gaps.
      */
-    val totalLogicalHeight: Float
-        get() {
-            var totalHeight = 0f
-            for (row in rows) {
-                val rowHeight = row.defaultKeyHeight ?: effectiveDefaultKeyHeight
-                val rowGap = row.logicalRowGap ?: effectiveDefaultLogicalRowGap
-                totalHeight += rowHeight + rowGap
-            }
-            return totalHeight
-        }
+    val totalLogicalHeight: Float = rows.fold(0f) { acc, row ->
+        val rowHeight = row.defaultKeyHeight ?: effectiveDefaultKeyHeight
+        val rowGap = row.logicalRowGap ?: effectiveDefaultLogicalRowGap
+        acc + rowHeight + rowGap
+    }
 
     /**
      * Constructs keyboard rows with calculated positions and dimensions for each key.
      *
      * Performs cascade resolution of sizing and spacing values from Key → Row → KeyboardLayout.
      * Assigns unique IDs and logical coordinates (x, y) to each key.
+     * Normalizes [Key.isRepeatable] to `false` when long-press is defined.
      *
      * @param layout The keyboard layout containing row definitions.
      * @return List of rows with calculated key positions and dimensions.
@@ -186,17 +255,20 @@ class CustomKeyboard(
             val defaultGap = row.defaultLogicalKeyGap ?: effectiveDefaultLogicalKeyGap
 
             var currentX = 0f
-            val keys = row.keys.map { key ->
-                key.apply {
-                    id = uniqueIdCounter++ // Assign a unique ID to each key
-                    keyWidth = keyWidth ?: defaultWidth
-                    keyHeight = keyHeight ?: rowHeight
-                    logicalKeyGap = logicalKeyGap ?: defaultGap
-
-                    x = currentX
-                    y = currentY
-                }
-                currentX += (key.keyWidth ?: defaultWidth) + (key.logicalKeyGap ?: defaultGap)
+            val keys = row.keys.map { rawKey ->
+                val resolvedWidth = rawKey.keyWidth ?: defaultWidth
+                val resolvedHeight = rawKey.keyHeight ?: rowHeight
+                val resolvedGap = rawKey.logicalKeyGap ?: defaultGap
+                val key = rawKey.copy(
+                    keyWidth = resolvedWidth,
+                    keyHeight = resolvedHeight,
+                    logicalKeyGap = resolvedGap,
+                    isRepeatable = if (rawKey.hasLongPress) false else rawKey.isRepeatable,
+                    x = currentX,
+                    y = currentY,
+                    id = uniqueIdCounter++
+                )
+                currentX += resolvedWidth + resolvedGap
                 key
             }
 
@@ -209,15 +281,12 @@ class CustomKeyboard(
         return builtRows
     }
 
-
     /**
      * Retrieves all keys from all rows in the keyboard layout.
      *
-     * @return Flat list of all [Key] objects in layout order.
+     * @return Cached flat list of all [Key] objects in layout order.
      */
-    fun getAllKeys(): List<Key> {
-        return rows.flatMap { it.keys }
-    }
+    fun getAllKeys(): List<Key> = allKeysCache
 
     /**
      * Retrieves the key at the specified logical coordinates.
@@ -229,9 +298,9 @@ class CustomKeyboard(
      * @return The [Key] at the given coordinates, or null if no key is found.
      */
     fun getKeyAt(x: Float, y: Float): Key? {
-        return rows.flatMap { it.keys }.firstOrNull { key ->
+        return allKeysCache.firstOrNull { key ->
             x >= key.x && x < (key.x + (key.keyWidth ?: 0f)) &&
-                    y >= key.y && y < (key.y + (key.keyHeight ?: 0f))
+                y >= key.y && y < (key.y + (key.keyHeight ?: 0f))
         }
     }
 
@@ -242,14 +311,20 @@ class CustomKeyboard(
      * @return The [Key] with the matching code, or null if not found.
      */
     fun getKeyByCode(code: Int): Key? {
-        rows.forEach { row ->
-            row.keys.find { it.keyCode == code || it.keyCodeLongPress == code }?.let { return it }
-        }
-        return null
+        return allKeysCache.firstOrNull { it.keyCode == code || it.keyCodeLongPress == code }
     }
 
     companion object {
         private const val TAG = "CustomKeyboard"
+        private val jsonParser = Json { coerceInputValues = true }
+
+        /**
+         * Creates a [CustomKeyboard] instance from a JSON string without requiring an Android [Context].
+         */
+        fun fromJson(json: String, settings: KeyboardSettings? = null): CustomKeyboard {
+            val layout = jsonParser.decodeFromString<KeyboardLayout>(json)
+            return CustomKeyboard(layout, settings)
+        }
 
         /**
          * Creates a [CustomKeyboard] instance from a JSON string.
@@ -260,12 +335,13 @@ class CustomKeyboard(
          * @param json JSON string containing keyboard layout definition.
          * @param settings Optional user settings to override layout defaults.
          * @return New [CustomKeyboard] instance.
-         * @throws SerializationException if JSON is invalid or cannot be parsed.
+         * @throws kotlinx.serialization.SerializationException if JSON is invalid or cannot be parsed.
          */
-        fun fromJson(context: Context, json: String, settings: KeyboardSettings? = null): CustomKeyboard {
-            val layout = Json { coerceInputValues = true }.decodeFromString<KeyboardLayout>(json)
-            return CustomKeyboard(context, layout, settings)
-        }
+        fun fromJson(
+            @Suppress("UNUSED_PARAMETER") context: Context,
+            json: String,
+            settings: KeyboardSettings? = null
+        ): CustomKeyboard = fromJson(json, settings)
 
         /**
          * Creates a [CustomKeyboard] instance from a JSON file.
@@ -279,17 +355,17 @@ class CustomKeyboard(
          * @return New [CustomKeyboard] instance, or null if parsing failed.
          */
         fun fromJsonFile(
-            context: Context,
+            @Suppress("UNUSED_PARAMETER") context: Context,
             file: File,
             settings: KeyboardSettings? = null,
-            onError: (String) -> Unit // Error handler callback
+            onError: (String) -> Unit
         ): CustomKeyboard? {
             return try {
                 val content = file.readText()
-                fromJson(context, content, settings)
+                fromJson(content, settings)
             } catch (e: Exception) {
                 val errorMessage = "$TAG: Error parsing file ${file.name}: ${e.message}"
-                onError(errorMessage) // Trigger the error callback
+                onError(errorMessage)
                 null
             }
         }

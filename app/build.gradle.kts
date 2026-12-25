@@ -1,11 +1,45 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val externalSigningProps = Properties().apply {
+    val file = File(System.getProperty("user.home"), ".android/release-signing.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
+fun resolveSigningProp(name: String): String? {
+    return System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: externalSigningProps.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
+}
+
+val releaseStoreFile = resolveSigningProp("RELEASE_STORE_FILE")
+val releaseStorePassword = resolveSigningProp("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = resolveSigningProp("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = resolveSigningProp("RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     signingConfigs {
         create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
     namespace = "com.roalyr.customkeyboardengine"
@@ -15,8 +49,8 @@ android {
         applicationId = "com.roalyr.customkeyboardengine"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -28,6 +62,9 @@ android {
 
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

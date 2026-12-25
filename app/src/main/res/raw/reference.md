@@ -9,7 +9,7 @@ Android/media/com.roalyr.customkeyboardengine
 ├── reference.md                            # This documentation file is also copied to the folder
 ├── layouts/
 │   ├── layouts-language/                   # Language-specific layouts (any number any names)
-│   │   ├── keyboard_default.json           # Default layout that is copied from the app
+│   │   ├── keyboard_en_default.json        # Default layout that is copied from the app
 │   │   ├── keyboard_ua.json                # Custom layout that can be written by user
 │   │   └── ... (other layouts)
 │   ├── layouts-service/                    # Special layouts (have strictly defined names)
@@ -68,7 +68,7 @@ Defines individual key attributes.
 | `keyWidth`               | Float?   | Width of the key (fallback to `Row.defaultKeyWidth` or `KeyboardLayout.defaultKeyWidth`).    |
 | `keyHeight`              | Float?   | Height of the key (fallback to `Row.defaultKeyHeight` or `KeyboardLayout.defaultKeyHeight`). |
 | `logicalKeyGap`          | Float?   | Gap to the next key (fallback to gap defaults).                                              |
-| `isRepeatable`           | Boolean? | If true, the key repeats when held.                                                          |
+| `isRepeatable`           | Boolean? | If true, the key repeats when held. Overridden to `false` if `keyCodeLongPress` or `labelLongPress` is defined. |
 | `isModifier`             | Boolean? | If true, the key is painted as a modifier (Shift, Tab, Esc, etc.).                           |
 | `preserveLabelCase`      | Boolean? | If true, do not change key label case (on Shift or Caps Lock).                               |
 | `preserveSmallLabelCase` | Boolean? | If true, do not change small label case (e.g., Shift or Caps Lock).                          |
@@ -200,7 +200,7 @@ Layouts are dynamically reloaded when initiating an input view or cycling layout
 You can manually copy default layouts from app menu. 
 If it fails to create a folder, make it manually with file manager (`/storage/emulated/0/Android/media/com.roalyr.customkeyboardengine`).
 
-- `layouts-language/keyboard_default.json`
+- `layouts-language/keyboard_en_default.json`
 - `layouts-service/keyboard_service_default.json`
 - `layouts-service/keyboard_clipboard_default.json`
 
@@ -219,7 +219,7 @@ You can use those layouts as templates by saving them under different names.
 
 ## Notes
 
-- Long-press actions can be defined using `keyCodeLongPress` and `smallLabel`.
+- Long-press actions can be defined using `keyCodeLongPress` and `labelLongPress`.
 - Keys can extend into adjacent rows using custom heights (like a space key in default layout).
 
 ---

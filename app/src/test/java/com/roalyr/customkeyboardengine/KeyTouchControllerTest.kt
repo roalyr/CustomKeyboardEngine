@@ -264,4 +264,72 @@ class KeyTouchControllerTest {
             assertEquals(0, scheduler.pendingTaskCount)
         }
     }
+
+    @Test
+    fun fastTwoThumbRollover_letterThenSpace_preservesPressOrder() {
+        val scheduler = FakeTouchScheduler(startTimeMs = 0L)
+        val emitted = mutableListOf<String>()
+        val controller = KeyTouchController(scheduler, { _, label ->
+            emitted.add(label?.toString() ?: "")
+        })
+
+        val keyE = Key(label = "e", isRepeatable = false)
+        val keySpace = Key(keyCode = 62, label = " ", isRepeatable = true)
+
+        controller.onPointerDown(pointerId = 0, key = keyE, pointerDownUptimeMillis = 0L)
+        scheduler.advanceTo(20L)
+        controller.onPointerDown(pointerId = 1, key = keySpace, pointerDownUptimeMillis = 20L)
+        scheduler.advanceTo(35L)
+        controller.onPointerUp(pointerId = 0)
+        scheduler.advanceTo(60L)
+        controller.onPointerUp(pointerId = 1)
+
+        assertEquals(listOf("e", " "), emitted)
+        assertEquals(0, scheduler.pendingTaskCount)
+        assertEquals(0, controller.activePointerCount)
+    }
+
+    @Test
+    fun fastTwoThumbRollover_longPressKeyThenSpace_flushesFirstKeyInOrder() {
+        val scheduler = FakeTouchScheduler(startTimeMs = 0L)
+        val emitted = mutableListOf<String>()
+        val controller = KeyTouchController(scheduler, { _, label ->
+            emitted.add(label?.toString() ?: "")
+        })
+
+        val keyComma = Key(label = ",", labelLongPress = "<", isRepeatable = false)
+        val keySpace = Key(keyCode = 62, label = " ", isRepeatable = true)
+
+        controller.onPointerDown(pointerId = 0, key = keyComma, pointerDownUptimeMillis = 0L)
+        scheduler.advanceTo(25L)
+        controller.onPointerDown(pointerId = 1, key = keySpace, pointerDownUptimeMillis = 25L)
+        scheduler.advanceTo(40L)
+        controller.onPointerUp(pointerId = 0)
+        scheduler.advanceTo(60L)
+        controller.onPointerUp(pointerId = 1)
+
+        // Advance well past long-press timeout to verify `<` timer was cancelled.
+        scheduler.advanceTo(500L)
+        assertEquals(listOf(",", " "), emitted)
+        assertEquals(0, scheduler.pendingTaskCount)
+        assertEquals(0, controller.activePointerCount)
+    }
+
+    @Test
+    fun nonRepeatableKeyWithoutLongPress_firesOnceOnDown_notTwiceOnUp() {
+        val scheduler = FakeTouchScheduler(startTimeMs = 0L)
+        val events = mutableListOf<Pair<Long, String>>()
+        val controller = KeyTouchController(scheduler, { _, label ->
+            events.add(scheduler.currentTimeMs to (label?.toString() ?: ""))
+        })
+
+        val keyA = Key(label = "a", isRepeatable = false)
+        controller.onPointerDown(pointerId = 0, key = keyA, pointerDownUptimeMillis = 0L)
+        assertEquals(listOf(0L to "a"), events)
+
+        scheduler.advanceTo(80L)
+        controller.onPointerUp(pointerId = 0)
+        assertEquals(listOf(0L to "a"), events)
+        assertEquals(0, scheduler.pendingTaskCount)
+    }
 }

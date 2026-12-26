@@ -16,8 +16,10 @@ internal interface TouchScheduler {
  * - Each active pointer owns independent repeat / long-press runnables so multi-touch chords
  *   (e.g., WASD) never orphan or cross-cancel another pointer's repeat loop.
  * - Any key defining a long-press action is treated as non-repeatable.
- * - Effectively repeatable keys fire immediately on pointer down and schedule their first repeat
- *   relative to the pointer's actual touch uptime to compensate for OS edge-gesture delivery lag.
+ * - Effectively repeatable keys and non-long-press keys fire immediately on pointer down so fast
+ *   two-thumb rollover (e.g., letter + Space) always commits in strict press order.
+ * - Any pending key with a long-press action is flushed before a subsequent pointer down fires,
+ *   preserving press order when rolling from punctuation/Shift onto Space or a letter.
  */
 internal class KeyTouchController(
     private val scheduler: TouchScheduler,
@@ -44,6 +46,17 @@ internal class KeyTouchController(
         cancelPointer(pointerId)
         if (key == null) return
 
+        // Flush any earlier pending long-press key so rollover preserves strict press order
+        // (e.g., rolling from `,` / `.` / `shf` onto Space or a letter before releasing).
+        val pendingStates = activePointers.values.toList()
+        for (existing in pendingStates) {
+            if (!existing.triggeredOnDown && !existing.isLongPressHandled) {
+                clearRunnables(existing)
+                existing.triggeredOnDown = true
+                onKeyAction(existing.key.keyCode, existing.key.label)
+            }
+        }
+
         val state = PointerState(pointerId, key)
         activePointers[pointerId] = state
 
@@ -66,7 +79,10 @@ internal class KeyTouchController(
             }
             state.repeatRunnable = repeatRunnable
             scheduler.postAtUptime(repeatRunnable, nextTick)
-        } else if (key.hasLongPress) {
+        } else if (!key.hasLongPress) {
+            state.triggeredOnDown = true
+            onKeyAction(key.keyCode, key.label)
+        } else {
             val targetTime = maxOf(scheduler.nowUptimeMillis(), pointerDownUptimeMillis + longPressTimeoutMs)
             val longPressRunnable = object : Runnable {
                 override fun run() {

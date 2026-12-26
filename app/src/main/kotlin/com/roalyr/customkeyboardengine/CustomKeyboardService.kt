@@ -215,6 +215,9 @@ class CustomKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         closeAllKeyboards()
+        if (::windowManager.isInitialized) {
+            ClassFunctionsPopups.dismissErrorPopup(windowManager)
+        }
         clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         super.onDestroy()
     }
@@ -223,6 +226,10 @@ class CustomKeyboardService : InputMethodService() {
         val diff = lastConfig?.diff(newConfig) ?: RELEVANT_CONFIG_CHANGES
         lastConfig = Configuration(newConfig)
         super.onConfigurationChanged(newConfig)
+
+        if (!isInputViewShown && !isFloatingKeyboardOpen) {
+            return
+        }
 
         if ((diff and RELEVANT_CONFIG_CHANGES) != 0) {
             recreateKeyboards()
@@ -483,26 +490,24 @@ class CustomKeyboardService : InputMethodService() {
 
     private fun recreateKeyboards() {
         closeAllKeyboards()
+        if (languageLayouts.isEmpty() || serviceLayouts.isEmpty()) {
+            reloadKeyboardLayouts()
+        }
         screenHeight = getScreenHeight()
         screenWidth = getScreenWidth()
 
-        val rootView = if (inputView != null && (keyboardView != null || serviceKeyboardView != null)) {
-            inputView
-        } else {
+        if (inputView == null) {
             createInputView()
-            inputView
         }
 
         inputView = if (isFloatingKeyboard) {
             if (floatingKeyboardWidth == 0 || floatingKeyboardWidth > screenWidth) {
                 floatingKeyboardWidth = screenWidth
             }
-            if (rootView == null) createInputView()
             createServiceKeyboard()
             createFloatingKeyboard()
             inputView
         } else {
-            if (rootView == null) createInputView()
             createStandardKeyboard()
             inputView
         }

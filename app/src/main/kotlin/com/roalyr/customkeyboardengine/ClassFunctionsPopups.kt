@@ -36,12 +36,12 @@ class ClassFunctionsPopups {
 
                 // Add click listener to a close button (e.g., ImageView with ID: error_close)
                 findViewById<View>(R.id.error_close).setOnClickListener {
-                    dismissErrorPopup(windowManager)
+                    dismissErrorPopup(windowManager, this)
                 }
 
                 // Optional: Add a click listener anywhere on the popup to dismiss
                 setOnClickListener {
-                    dismissErrorPopup(windowManager)
+                    dismissErrorPopup(windowManager, this)
                 }
             }
 
@@ -68,15 +68,15 @@ class ClassFunctionsPopups {
         }
 
         // Function to dismiss the error popup manually
-        private fun dismissErrorPopup(windowManager: WindowManager) {
-            val view = errorPopupView ?: return
-            errorPopupView = null
-            if (view.isAttachedToWindow) {
-                try {
-                    windowManager.removeView(view)
-                } catch (_: Exception) {
-                    // View may have already been detached by the window manager
-                }
+        fun dismissErrorPopup(windowManager: WindowManager, targetView: View? = errorPopupView) {
+            val view = targetView ?: return
+            if (errorPopupView === view) {
+                errorPopupView = null
+            }
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {
+                // View may have already been detached by the window manager
             }
         }
     }

@@ -244,7 +244,11 @@ class CustomKeyboardService : InputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
-        if (!restarting) {
+        val needsInit = languageLayouts.isEmpty() ||
+            !canUpdateActiveViewsInPlace() ||
+            getActivePrimaryKeyboardView()?.keyboard == null
+
+        if (!restarting || needsInit) {
             reloadKeyboardLayouts()
             if (inputView != null && canUpdateActiveViewsInPlace()) {
                 updateActiveViewsInPlace()

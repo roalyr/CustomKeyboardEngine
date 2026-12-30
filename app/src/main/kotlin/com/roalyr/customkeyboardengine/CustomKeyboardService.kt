@@ -171,6 +171,8 @@ class CustomKeyboardService : InputMethodService() {
     private lateinit var settings: KeyboardSettings
 
     private var lastSettingsError: String? = null
+    private var layoutsFreshFromCreateInputView = false
+    private var rebuiltInSuperConfigChange = false
 
     companion object {
         private const val TAG = "CustomKeyboardService"
@@ -185,8 +187,11 @@ class CustomKeyboardService : InputMethodService() {
     ////////////////////////////////////////////
     // Init the keyboard
     override fun onCreateInputView(): View? {
-        createInputView()
-        return inputView
+        closeFloatingKeyboard()
+        reloadKeyboardLayouts()
+        layoutsFreshFromCreateInputView = true
+        rebuiltInSuperConfigChange = true
+        return buildBoundInputView()
     }
 
     override fun onCreate() {
@@ -225,14 +230,25 @@ class CustomKeyboardService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         val diff = lastConfig?.diff(newConfig) ?: RELEVANT_CONFIG_CHANGES
         lastConfig = Configuration(newConfig)
-        super.onConfigurationChanged(newConfig)
 
         if (!isInputViewShown && !isFloatingKeyboardOpen) {
+            closeStandardKeyboard()
+            closeServiceKeyboard()
+            inputView = null
+            layoutsFreshFromCreateInputView = false
+            super.onConfigurationChanged(newConfig)
             return
         }
 
+        layoutsFreshFromCreateInputView = false
+        rebuiltInSuperConfigChange = false
+        super.onConfigurationChanged(newConfig)
+
         if ((diff and RELEVANT_CONFIG_CHANGES) != 0) {
-            recreateKeyboards()
+            if (!rebuiltInSuperConfigChange) {
+                recreateKeyboards()
+            }
+            rebuiltInSuperConfigChange = false
             if (isFloatingKeyboardOpen) {
                 floatingKeyboardView?.post {
                     floatingKeyboardHeight = floatingKeyboardView?.measuredHeight ?: floatingKeyboardHeight
@@ -244,13 +260,24 @@ class CustomKeyboardService : InputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        if (layoutsFreshFromCreateInputView) {
+            layoutsFreshFromCreateInputView = false
+            if (!canUpdateActiveViewsInPlace(requireAttached = false) ||
+                getActivePrimaryKeyboardView()?.keyboard == null
+            ) {
+                recreateKeyboards()
+            }
+            super.onStartInputView(info, restarting)
+            return
+        }
+
         val needsInit = languageLayouts.isEmpty() ||
-            !canUpdateActiveViewsInPlace() ||
+            !canUpdateActiveViewsInPlace(requireAttached = false) ||
             getActivePrimaryKeyboardView()?.keyboard == null
 
         if (!restarting || needsInit) {
             reloadKeyboardLayouts()
-            if (inputView != null && canUpdateActiveViewsInPlace()) {
+            if (canUpdateActiveViewsInPlace(requireAttached = true)) {
                 updateActiveViewsInPlace()
             } else {
                 recreateKeyboards()
@@ -293,11 +320,22 @@ class CustomKeyboardService : InputMethodService() {
         return if (isFloatingKeyboard) floatingKeyboardView else keyboardView
     }
 
-    private fun canUpdateActiveViewsInPlace(): Boolean {
+    private fun canUpdateActiveViewsInPlace(requireAttached: Boolean = true): Boolean {
+        val root = inputView ?: return false
+        if (requireAttached && !root.isAttachedToWindow) return false
         return if (isFloatingKeyboard) {
-            floatingKeyboardView != null && serviceKeyboardView != null && isFloatingKeyboardOpen
+            val svc = root.findViewById<View?>(R.id.service_keyboard_view)
+            floatingKeyboardView != null &&
+                (!requireAttached || floatingKeyboardView?.isAttachedToWindow == true) &&
+                isFloatingKeyboardOpen &&
+                serviceKeyboardView != null &&
+                svc === serviceKeyboardView &&
+                serviceKeyboardView?.visibility == View.VISIBLE
         } else {
-            keyboardView != null
+            val kb = root.findViewById<View?>(R.id.keyboard_view)
+            keyboardView != null &&
+                kb === keyboardView &&
+                keyboardView?.visibility == View.VISIBLE
         }
     }
 
@@ -492,31 +530,40 @@ class CustomKeyboardService : InputMethodService() {
         recreateKeyboards()
     }
 
-    private fun recreateKeyboards() {
-        closeAllKeyboards()
+    private fun buildBoundInputView(): View? {
+        closeStandardKeyboard()
+        closeServiceKeyboard()
         if (languageLayouts.isEmpty() || serviceLayouts.isEmpty()) {
             reloadKeyboardLayouts()
         }
         screenHeight = getScreenHeight()
         screenWidth = getScreenWidth()
 
-        if (inputView == null) {
-            createInputView()
-        }
+        createInputView()
 
-        inputView = if (isFloatingKeyboard) {
+        if (isFloatingKeyboard) {
             if (floatingKeyboardWidth == 0 || floatingKeyboardWidth > screenWidth) {
                 floatingKeyboardWidth = screenWidth
             }
             createServiceKeyboard()
-            createFloatingKeyboard()
-            inputView
+            if (!isFloatingKeyboardOpen || floatingKeyboardView == null) {
+                createFloatingKeyboard()
+            } else {
+                val targetLayout = if (isClipboardOpen) getClipboardLayout()?.first else getLanguageLayout()?.first
+                applyKeyboardToView(floatingKeyboardView, targetLayout)
+            }
         } else {
             createStandardKeyboard()
-            inputView
         }
+        return inputView
+    }
 
-        inputView?.let {
+    private fun recreateKeyboards() {
+        closeAllKeyboards()
+        inputView = null
+        val newInputView = buildBoundInputView()
+
+        newInputView?.let {
             setInputView(it)
         } ?: run {
             val errorMsg = "Error creating new input view"

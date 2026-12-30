@@ -95,13 +95,10 @@ class CustomKeyboardView @JvmOverloads constructor(
     }
 
     fun updateKeyboard(keyboard: CustomKeyboard) {
-        val previousHeight = logicalHeight
         this.keyboard = keyboard
         keys = keyboard.getAllKeys()
         recalculateScale()
-        if (keyboard.totalLogicalHeight != previousHeight || height == 0) {
-            requestLayout()
-        }
+        requestLayout()
         invalidateAllKeys()
     }
 
@@ -228,7 +225,7 @@ class CustomKeyboardView @JvmOverloads constructor(
         val measuredWidth = when (MeasureSpec.getMode(widthMeasureSpec)) {
             MeasureSpec.EXACTLY -> MeasureSpec.getSize(widthMeasureSpec)
             MeasureSpec.AT_MOST -> MeasureSpec.getSize(widthMeasureSpec)
-            else -> suggestedMinimumWidth
+            else -> maxOf(suggestedMinimumWidth, resources.displayMetrics.widthPixels)
         }
 
         val measuredHeight = when (MeasureSpec.getMode(heightMeasureSpec)) {

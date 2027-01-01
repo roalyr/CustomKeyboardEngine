@@ -10,7 +10,7 @@
 - **Dynamic Reloading**: Layouts can be reloaded when files change.
 - **Modifier and Sticky Keys**: Support for Shift, Ctrl, Alt, and Caps Lock behavior.
 - **Floating Keyboard**: Optional floating keyboard mode for overlay input.
-- **Bluetooth HID Keyboard & Trackpad Mode** (Android 9+): Turn your phone into a composite Bluetooth HID keyboard and relative mouse/trackpad peripheral with swappable/toggleable side panels, tap-to-click, tap-and-drag, live sensitivity controls, and 125 Hz paced pointer reports.
+- **Bluetooth HID Keyboard & Trackpad Mode** (Android 9+): Turn your phone into a composite Bluetooth HID keyboard and relative mouse/trackpad peripheral with swappable/toggleable side panels, tap-to-click, tap-and-drag, live sensitivity controls, low-latency HID QoS, and Sniff-Mode keep-alive *(note: Bluetooth HID peripheral performance depends on device Bluetooth firmware/ROM—some budget controllers may exhibit lag or dropped support)*.
 - **Error Notifications**: Parsing errors are shown in popups for debugging.
 
 ---

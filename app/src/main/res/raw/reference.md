@@ -309,3 +309,6 @@ You can use those layouts as templates by saving them under different names.
 - **Issue**: Keyboard crashes when loading a layout.  
   **Solution**: Report an issue (because fallback layouts must always work).
 
+- **Issue**: Bluetooth HID mode lags, stutters, or fails to register on a specific phone.  
+  **Solution**: Bluetooth HID peripheral (`HID_DEVICE`) quality depends heavily on the phone's vendor Bluetooth stack and radio firmware. Some budget chipsets/ROMs throttle or omit the HID peripheral role regardless of the app. Disable battery optimization for CustomKeyboardEngine, turn off Bluetooth scanning / 2.4 GHz Wi-Fi interference where possible, and forget/re-pair on both devices while `BT:RDY` is shown.
+

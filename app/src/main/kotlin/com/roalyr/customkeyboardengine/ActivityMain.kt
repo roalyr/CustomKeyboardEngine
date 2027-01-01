@@ -1,10 +1,14 @@
 package com.roalyr.customkeyboardengine
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -112,6 +116,22 @@ class ActivityMain : ComponentActivity() {
                             Text(stringResource(R.string.btn_copy_settings))
                         }
 
+                        Button(
+                            onClick = { requestBluetoothPermission() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Text(stringResource(R.string.btn_grant_bluetooth))
+                        }
+
+                        Button(
+                            onClick = { launchHidMode() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Text(stringResource(R.string.btn_launch_hid))
+                        }
+
                         // Path Reference
                         Text(
                             text = stringResource(R.string.label_working_dir),
@@ -198,6 +218,32 @@ class ActivityMain : ComponentActivity() {
 
     private fun requestStoragePermission() {
         ActivityPermissionRequest.startPermissionRequest(this, Constants.PermissionTypes.STORAGE)
+    }
+
+    private fun requestBluetoothPermission() {
+        ActivityPermissionRequest.startPermissionRequest(this, Constants.PermissionTypes.BLUETOOTH)
+    }
+
+    private fun launchHidMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            Toast.makeText(this, getString(R.string.toast_hid_requires_api28), Toast.LENGTH_LONG).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val needed = listOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE
+            )
+            val allGranted = needed.all {
+                ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+            }
+            if (!allGranted) {
+                requestBluetoothPermission()
+                return
+            }
+        }
+        startActivity(Intent(this, ActivityHidKeyboard::class.java))
     }
 
 

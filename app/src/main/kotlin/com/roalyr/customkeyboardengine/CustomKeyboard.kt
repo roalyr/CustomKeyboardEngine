@@ -64,10 +64,12 @@ data class Row(
 @Serializable
 data class Key(
     val keyCode: Int? = null,
+    val keyCodeHID: Int? = null,
     val keyCodeLongPress: Int? = null,
     var label: String? = null,
     val labelLongPress: String? = null,
     val icon: String? = null,
+    val comment: String? = null,
 
     var keyWidth: Float? = null, // Width percentage
     var keyHeight: Float? = null, // Absolute logical DP
@@ -177,6 +179,9 @@ data class KeyboardSettings(
     val touchCorrectionX: Float = Constants.DEFAULT_TOUCH_CORRECTION_X,
     val touchCorrectionY: Float = Constants.DEFAULT_TOUCH_CORRECTION_Y,
 
+    // HID touchpad tuning
+    val touchpadSensitivity: Float = Constants.DEFAULT_TOUCHPAD_SENSITIVITY,
+
     // Theme overrides
     val themeMode: Int = Constants.DEFAULT_THEME_MODE,        // 0=system, 1=dark, 2=light
     val customAccentColor: String = Constants.DEFAULT_CUSTOM_ACCENT_COLOR  // Empty=system, else Hex string (#RRGGBB or #AARRGGBB)
@@ -192,14 +197,16 @@ data class KeyboardSettings(
  */
 class CustomKeyboard(
     private val layout: KeyboardLayout,
-    private val settings: KeyboardSettings? = null
+    private val settings: KeyboardSettings? = null,
+    private val isHidMode: Boolean = false
 ) {
     /** Compatibility constructor accepting Android [Context]. */
     constructor(
         @Suppress("UNUSED_PARAMETER") context: Context,
         layout: KeyboardLayout,
-        settings: KeyboardSettings? = null
-    ) : this(layout, settings)
+        settings: KeyboardSettings? = null,
+        isHidMode: Boolean = false
+    ) : this(layout, settings, isHidMode)
 
     // Effective default values: Layout JSON > Settings > Constants
     private val effectiveDefaultKeyHeight: Float
@@ -259,7 +266,7 @@ class CustomKeyboard(
                 val resolvedWidth = rawKey.keyWidth ?: defaultWidth
                 val resolvedHeight = rawKey.keyHeight ?: rowHeight
                 val resolvedGap = rawKey.logicalKeyGap ?: defaultGap
-                val key = rawKey.copy(
+                val resolvedKey = rawKey.copy(
                     keyWidth = resolvedWidth,
                     keyHeight = resolvedHeight,
                     logicalKeyGap = resolvedGap,
@@ -268,6 +275,7 @@ class CustomKeyboard(
                     y = currentY,
                     id = uniqueIdCounter++
                 )
+                val key = if (isHidMode) HidKeyTable.normalizeKeyForHid(resolvedKey) else resolvedKey
                 currentX += resolvedWidth + resolvedGap
                 key
             }
@@ -316,14 +324,21 @@ class CustomKeyboard(
 
     companion object {
         private const val TAG = "CustomKeyboard"
-        private val jsonParser = Json { coerceInputValues = true }
+        private val jsonParser = Json {
+            coerceInputValues = true
+            ignoreUnknownKeys = true
+        }
 
         /**
          * Creates a [CustomKeyboard] instance from a JSON string without requiring an Android [Context].
          */
-        fun fromJson(json: String, settings: KeyboardSettings? = null): CustomKeyboard {
+        fun fromJson(
+            json: String,
+            settings: KeyboardSettings? = null,
+            isHidMode: Boolean = false
+        ): CustomKeyboard {
             val layout = jsonParser.decodeFromString<KeyboardLayout>(json)
-            return CustomKeyboard(layout, settings)
+            return CustomKeyboard(layout, settings, isHidMode)
         }
 
         /**
@@ -340,8 +355,9 @@ class CustomKeyboard(
         fun fromJson(
             @Suppress("UNUSED_PARAMETER") context: Context,
             json: String,
-            settings: KeyboardSettings? = null
-        ): CustomKeyboard = fromJson(json, settings)
+            settings: KeyboardSettings? = null,
+            isHidMode: Boolean = false
+        ): CustomKeyboard = fromJson(json, settings, isHidMode)
 
         /**
          * Creates a [CustomKeyboard] instance from a JSON file.
@@ -358,11 +374,12 @@ class CustomKeyboard(
             @Suppress("UNUSED_PARAMETER") context: Context,
             file: File,
             settings: KeyboardSettings? = null,
+            isHidMode: Boolean = false,
             onError: (String) -> Unit
         ): CustomKeyboard? {
             return try {
                 val content = file.readText()
-                fromJson(content, settings)
+                fromJson(content, settings, isHidMode)
             } catch (e: Exception) {
                 val errorMessage = "$TAG: Error parsing file ${file.name}: ${e.message}"
                 onError(errorMessage)

@@ -7,6 +7,10 @@ class Constants {
         const val LAYOUT_LANGUAGE_DEFAULT = "keyboard_en_default"
         const val LAYOUT_SERVICE_DEFAULT = "keyboard_service_default"
         const val LAYOUT_CLIPBOARD_DEFAULT = "keyboard_clipboard_default"
+        const val LAYOUT_HID_DEFAULT = "keyboard_hid_qwerty_default"
+        const val LAYOUT_HID_SERVICE_DEFAULT = "keyboard_hid_service_default"
+        const val LAYOUT_HID_MOUSE_DEFAULT = "keyboard_hid_mouse_default"
+        const val LAYOUT_HID_CLIPBOARD_DEFAULT = "keyboard_hid_clipboard_default"
         const val REFERENCE_DEFAULT = "reference.md"
 
         // Keyboard internals.
@@ -44,6 +48,31 @@ class Constants {
         const val KEYCODE_CLIPBOARD_ENTRY = -22
         const val KEYCODE_CLIPBOARD_ERASE = -23
         const val KEYCODE_OPEN_CLIPBOARD = -24
+
+        // Dedicated HID-only keycode namespace (<= -1000).
+        const val KEYCODE_HID_IGNORE = -1000
+        const val KEYCODE_HID_MOUSE_LMB = -1001
+        const val KEYCODE_HID_MOUSE_MMB = -1002
+        const val KEYCODE_HID_MOUSE_RMB = -1003
+        const val KEYCODE_HID_TOUCHPAD = -1004
+        const val KEYCODE_HID_TOGGLE_MOUSE_PANEL = -1010
+        const val KEYCODE_HID_SWAP_PANELS = -1011
+        const val KEYCODE_HID_WIDEN_MOUSE_PANEL = -1012
+        const val KEYCODE_HID_NARROW_MOUSE_PANEL = -1013
+        const val KEYCODE_HID_SHIFT_UP = -1014
+        const val KEYCODE_HID_SHIFT_DOWN = -1015
+        const val KEYCODE_HID_CYCLE_LAYOUT = -1016
+        const val KEYCODE_HID_BT_CONNECT = -1017
+        const val KEYCODE_HID_CLOSE_MODE = -1018
+        const val KEYCODE_HID_OPEN_CLIPBOARD = -1020
+        const val KEYCODE_HID_CLIPBOARD_ENTRY = -1021
+        const val KEYCODE_HID_CLIPBOARD_ERASE = -1022
+
+        // HID touchpad & split panel defaults.
+        const val DEFAULT_TOUCHPAD_SENSITIVITY = 1.5f
+        const val HID_DEFAULT_MOUSE_PANEL_WIDTH_FRACTION = 0.28f
+        const val HID_MIN_MOUSE_PANEL_WIDTH_FRACTION = 0.15f
+        const val HID_MAX_MOUSE_PANEL_WIDTH_FRACTION = 0.50f
 
         // Default values.
         const val DEFAULT_KEY_HEIGHT = 40f // Logical DP
@@ -102,6 +131,7 @@ class Constants {
         private const val LAYOUTS_DIRECTORY_NAME = "layouts"
         private const val LAYOUTS_LANGUAGE_NAME = "layouts-language"
         private const val LAYOUTS_SERVICE_NAME = "layouts-service"
+        private const val LAYOUTS_HID_NAME = "layouts-hid"
 
         // Settings file constants
         /**
@@ -125,6 +155,9 @@ class Constants {
         val MEDIA_LAYOUTS_SERVICE_DIRECTORY: String
             get() = "$MEDIA_APP_DIRECTORY/$LAYOUTS_DIRECTORY_NAME/$LAYOUTS_SERVICE_NAME"
 
+        val MEDIA_LAYOUTS_HID_DIRECTORY: String
+            get() = "$MEDIA_APP_DIRECTORY/$LAYOUTS_DIRECTORY_NAME/$LAYOUTS_HID_NAME"
+
         val MEDIA_SETTINGS_FILE: String
             get() = "${MEDIA_APP_DIRECTORY}${SETTINGS_FILENAME}"
 
@@ -134,10 +167,12 @@ class Constants {
         const val EXTRA_TYPE = "EXTRA_PERMISSION_TYPE"
         const val OVERLAY = "PERMISSION_TYPE_OVERLAY"
         const val STORAGE = "PERMISSION_TYPE_STORAGE"
+        const val BLUETOOTH = "PERMISSION_TYPE_BLUETOOTH"
     }
 
     object RequestCodes {
         const val STORAGE_PERMISSIONS = 1001
+        const val BLUETOOTH_PERMISSIONS = 1002
     }
 
 

@@ -7,6 +7,8 @@
     <string name="btn_change_input">3. Change Input Method</string>
     <string name="btn_copy_defaults">4. Copy (rewrite) default layouts and reference manual to working folder</string>
     <string name="btn_copy_settings">5. Copy (rewrite) default settings.json to working folder</string>
+    <string name="btn_grant_bluetooth">6. Grant Bluetooth Permission (Android 12+)</string>
+    <string name="btn_launch_hid">7. Launch Bluetooth HID Keyboard &amp; Trackpad Mode</string>
     <string name="btn_github">Visit GitHub Page</string>
 
     <!-- Labels -->
@@ -28,4 +30,20 @@
     <string name="toast_folder_failed">Failed to create working folder</string>
     <string name="error_unknown_permission">Unknown permission type.</string>
     <string name="info_storage_not_required">Storage permission not required for Android 10+.</string>
+    <string name="info_bluetooth_not_required">Runtime Bluetooth permission not required on Android 11 or lower.</string>
+    <string name="toast_hid_requires_api28">Bluetooth HID mode requires Android 9 (API 28) or higher.</string>
+    <string name="toast_hid_clipboard_skipped">Skipped %1$d non-ASCII character(s) unsupported by US HID keymap.</string>
+
+    <!-- HID Dialogs -->
+    <string name="dialog_hid_exit_title">Exit HID Mode?</string>
+    <string name="dialog_hid_exit_message">Closing HID mode will disconnect the Bluetooth keyboard and trackpad session.</string>
+    <string name="dialog_hid_exit_confirm">Exit</string>
+    <string name="dialog_hid_bt_title">Bluetooth HID</string>
+    <string name="dialog_hid_bt_reregister">Re-register HID profile (0x1124) now</string>
+    <string name="dialog_hid_bt_scan_in_app">Scan &amp; pair new device here (keeps HID active)</string>
+    <string name="dialog_hid_bt_discoverable">Make this device discoverable (120s)</string>
+    <string name="dialog_hid_bt_settings">Open system Bluetooth settings</string>
+    <string name="dialog_hid_bt_disconnect">Disconnect current host</string>
+    <string name="dialog_hid_scan_title">Scanning nearby Bluetooth devices…</string>
+    <string name="dialog_hid_scan_failed">Scan could not start. Tap \'Make this device discoverable\' instead and pair from the host phone while BT:RDY shows.</string>
 </resources>

@@ -18,6 +18,7 @@ class ClassFunctionsFiles {
             val appDir = File(Constants.MEDIA_APP_DIRECTORY)
             val languageDir = File(Constants.MEDIA_LAYOUTS_LANGUAGE_DIRECTORY)
             val serviceDir = File(Constants.MEDIA_LAYOUTS_SERVICE_DIRECTORY)
+            val hidDir = File(Constants.MEDIA_LAYOUTS_HID_DIRECTORY)
 
             // Ensure the language directory exists
             if (!languageDir.exists() && !languageDir.mkdirs()) {
@@ -29,6 +30,13 @@ class ClassFunctionsFiles {
             // Ensure the service directory exists
             if (!serviceDir.exists() && !serviceDir.mkdirs()) {
                 val errorMsg = "Failed to create service directory: ${serviceDir.absolutePath}"
+                ClassFunctionsPopups.showErrorPopup(windowManager, context, TAG, errorMsg)
+                return false
+            }
+
+            // Ensure the HID layouts directory exists
+            if (!hidDir.exists() && !hidDir.mkdirs()) {
+                val errorMsg = "Failed to create HID directory: ${hidDir.absolutePath}"
                 ClassFunctionsPopups.showErrorPopup(windowManager, context, TAG, errorMsg)
                 return false
             }
@@ -52,6 +60,34 @@ class ClassFunctionsFiles {
                 copyDefaultFileAlways(
                     "${serviceDir.absolutePath}/${Constants.LAYOUT_CLIPBOARD_DEFAULT}.json",
                     R.raw.keyboard_clipboard_default,
+                    context,
+                    windowManager,
+                    resources
+                ),
+                copyDefaultFileAlways(
+                    "${hidDir.absolutePath}/${Constants.LAYOUT_HID_DEFAULT}.json",
+                    R.raw.keyboard_hid_qwerty_default,
+                    context,
+                    windowManager,
+                    resources
+                ),
+                copyDefaultFileAlways(
+                    "${serviceDir.absolutePath}/${Constants.LAYOUT_HID_SERVICE_DEFAULT}.json",
+                    R.raw.keyboard_hid_service_default,
+                    context,
+                    windowManager,
+                    resources
+                ),
+                copyDefaultFileAlways(
+                    "${serviceDir.absolutePath}/${Constants.LAYOUT_HID_MOUSE_DEFAULT}.json",
+                    R.raw.keyboard_hid_mouse_default,
+                    context,
+                    windowManager,
+                    resources
+                ),
+                copyDefaultFileAlways(
+                    "${serviceDir.absolutePath}/${Constants.LAYOUT_HID_CLIPBOARD_DEFAULT}.json",
+                    R.raw.keyboard_hid_clipboard_default,
                     context,
                     windowManager,
                     resources

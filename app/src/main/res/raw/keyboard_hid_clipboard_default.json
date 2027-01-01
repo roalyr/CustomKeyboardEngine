@@ -1,0 +1,46 @@
+{
+  "defaultKeyWidth": 100,
+  "defaultKeyHeight": 25,
+  "rows": [
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
+    {
+      "defaultKeyWidth": 10,
+      "defaultKeyHeight": 44,
+      "keys": [
+        {
+          "icon": "@drawable/ic_clipboard",
+          "keyCodeHID": -1020,
+          "isModifier": true,
+          "comment": "Return to HID keyboard"
+        },
+        { "keyCodeHID": 224, "comment": "Left Ctrl" },
+        { "keyCodeHID": 6, "comment": "C" },
+        { "keyCodeHID": 25, "comment": "V" },
+        { "keyCodeHID": 27, "comment": "X" },
+        { "keyCodeHID": 29, "comment": "Z" },
+        {
+          "keyCodeHID": -1000,
+          "keyWidth": 10,
+          "isModifier": true,
+          "comment": "Spacer"
+        },
+        {
+          "labelLongPress": "hold to",
+          "label": "clear",
+          "keyCodeHID": -1000,
+          "keyCodeLongPress": -1022,
+          "keyWidth": 30,
+          "isModifier": true,
+          "comment": "Hold to clear clipboard"
+        }
+      ]
+    }
+  ]
+}

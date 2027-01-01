@@ -36,6 +36,7 @@ class ActivityPermissionRequest : AppCompatActivity() {
         when (permissionType) {
             Constants.PermissionTypes.OVERLAY -> requestOverlayPermission()
             Constants.PermissionTypes.STORAGE -> requestStoragePermissions()
+            Constants.PermissionTypes.BLUETOOTH -> requestBluetoothPermissions()
             else -> {
                 Log.e(TAG, "Unknown permission type: $permissionType")
                 Toast.makeText(this, getString(R.string.error_unknown_permission), Toast.LENGTH_SHORT).show()
@@ -64,5 +65,31 @@ class ActivityPermissionRequest : AppCompatActivity() {
             Toast.makeText(this, getString(R.string.info_storage_not_required), Toast.LENGTH_SHORT).show()
             finish()
         }
+    }
+
+    private fun requestBluetoothPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.BLUETOOTH_ADVERTISE
+                ),
+                Constants.RequestCodes.BLUETOOTH_PERMISSIONS
+            )
+        } else {
+            Toast.makeText(this, getString(R.string.info_bluetooth_not_required), Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        finish()
     }
 }

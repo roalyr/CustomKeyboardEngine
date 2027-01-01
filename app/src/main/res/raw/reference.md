@@ -8,13 +8,19 @@
 Android/media/com.roalyr.customkeyboardengine
 ├── reference.md                            # This documentation file is also copied to the folder
 ├── layouts/
-│   ├── layouts-language/                   # Language-specific layouts (any number any names)
+│   ├── layouts-language/                   # Language-specific IME layouts (any number any names)
 │   │   ├── keyboard_en_default.json        # Default layout that is copied from the app
 │   │   ├── keyboard_ua.json                # Custom layout that can be written by user
 │   │   └── ... (other layouts)
+│   ├── layouts-hid/                        # Bluetooth HID hardware keyboard layouts (any number any names)
+│   │   ├── keyboard_hid_qwerty_default.json # Default TKL/75% ANSI QWERTY HID layout
+│   │   └── ... (other HID layouts)
 │   ├── layouts-service/                    # Special layouts (have strictly defined names)
 │   │   ├── keyboard_service_default.json   # Small layout to operate floating window
-│   │   ├── keyboard_clipboard_default.json # Clipboard layout with 10 entries
+│   │   ├── keyboard_clipboard_default.json # IME clipboard layout with 10 entries
+│   │   ├── keyboard_hid_service_default.json   # Top control bar for Bluetooth HID mode
+│   │   ├── keyboard_hid_mouse_default.json     # Side-by-side touchpad & mouse buttons for HID mode
+│   │   ├── keyboard_hid_clipboard_default.json # HID clipboard layout (types entries via HID)
 └── ...
 ```
 
@@ -61,10 +67,12 @@ Defines individual key attributes.
 | Attribute                | Type     | Description                                                                                  |
 |--------------------------|----------|----------------------------------------------------------------------------------------------|
 | `keyCode`                | Int?     | Primary key code (if not defined, the key will commit its label).                            |
+| `keyCodeHID`             | Int?     | Dedicated HID key code for Bluetooth HID mode (USB HID Usage ID `4..101`/`224..231`, or HID custom code `<= -1000`). Ignored in IME mode. |
 | `keyCodeLongPress`       | Int?     | Key code triggered on long press.                                                            |
 | `label`                  | String?  | Primary text label on the key.                                                               |
 | `labelLongPress`         | String?  | Small secondary label shown on long press.                                                   |
 | `icon`                   | String?  | Path to the key's drawable icon (e.g., `@drawable/icon_name`).                               |
+| `comment`                | String?  | Optional human-readable annotation ignored by the engine (useful for documenting `keyCodeHID` values). |
 | `keyWidth`               | Float?   | Width of the key (fallback to `Row.defaultKeyWidth` or `KeyboardLayout.defaultKeyWidth`).    |
 | `keyHeight`              | Float?   | Height of the key (fallback to `Row.defaultKeyHeight` or `KeyboardLayout.defaultKeyHeight`). |
 | `logicalKeyGap`          | Float?   | Gap to the next key (fallback to gap defaults).                                              |
@@ -100,6 +108,7 @@ This means individual layouts can override settings.json values by specifying th
 | `keyCornerRadiusFactor`   | Float | 0.1                                  | Corner radius multiplier (0.1 = 10% of key height)        |
 | `touchCorrectionX`        | Float | 0.0                                  | Horizontal touch offset in logical pixels (positive = right) |
 | `touchCorrectionY`        | Float | 0.0                                  | Vertical touch offset in logical pixels (positive = down)    |
+| `touchpadSensitivity`     | Float | 1.5                                  | Pointer delta multiplier for the HID touchpad button (`-1004`) |
 | `themeMode`               | Int   | 0                                    | Theme override: 0=system, 1=force dark, 2=force light        |
 | `customAccentColor`       | String| ""                                   | Custom accent color as Hex string (e.g., "#6A5ACD")          |
 
@@ -183,6 +192,53 @@ Custom keycodes are used to trigger special actions. These are defined in the `C
 | `KEYCODE_IGNORE`                         | -1    | Placeholder key code for short or long press to perform no action  |
 
 For all other standard keycodes, refer to [Android KeyEvent Documentation](https://developer.android.com/reference/android/view/KeyEvent).
+
+---
+
+## Bluetooth HID Mode & `keyCodeHID`
+
+Bluetooth HID mode runs as a dedicated full-screen landscape activity (`ActivityHidKeyboard`) for Android 9 (API 28) and higher. It exposes a composite Bluetooth HID Keyboard + Relative Mouse peripheral.
+
+- **Standard hardware keys (`keyCodeHID` in `4..101` or `224..231`)**: Labels, shifted legends, icons, and modifier styling are forced by the built-in USB HID Usage Page `0x07` table. Software repeat and long-press actions are disabled because the host OS handles them natively.
+- **HID mouse & service keys (`keyCodeHID <= -1000`)**: Retain standard JSON customization (`label`, `labelLongPress`, `icon`, `isModifier`, `isRepeatable`, `keyCodeLongPress`).
+- **IME keycodes (`-1..-999` and Android `KeyEvent` codes)** are ignored in HID mode.
+
+### HID Custom Keycodes (`<= -1000`)
+
+| Keycode                              | Value | Description                                                          |
+|--------------------------------------|-------|----------------------------------------------------------------------|
+| `KEYCODE_HID_IGNORE`                 | -1000 | No-op placeholder key in HID layouts                                 |
+| `KEYCODE_HID_MOUSE_LMB`              | -1001 | Hold/release Left Mouse Button                                       |
+| `KEYCODE_HID_MOUSE_MMB`              | -1002 | Hold/release Middle Mouse Button                                     |
+| `KEYCODE_HID_MOUSE_RMB`              | -1003 | Hold/release Right Mouse Button                                      |
+| `KEYCODE_HID_TOUCHPAD`               | -1004 | Touchpad drag area (tracks pointer even after leaving button bounds) |
+| `KEYCODE_HID_TOGGLE_MOUSE_PANEL`     | -1010 | Show/hide side-by-side mouse/trackpad panel                          |
+| `KEYCODE_HID_SWAP_PANELS`            | -1011 | Swap keyboard and mouse panel positions                              |
+| `KEYCODE_HID_WIDEN_MOUSE_PANEL`      | -1012 | Widen the mouse/trackpad panel                                       |
+| `KEYCODE_HID_NARROW_MOUSE_PANEL`     | -1013 | Narrow the mouse/trackpad panel                                      |
+| `KEYCODE_HID_SHIFT_UP`               | -1014 | Shift the tiled HID layout stack upward                              |
+| `KEYCODE_HID_SHIFT_DOWN`             | -1015 | Shift the tiled HID layout stack downward                            |
+| `KEYCODE_HID_CYCLE_LAYOUT`           | -1016 | Cycle through layouts in `layouts-hid/`                              |
+| `KEYCODE_HID_BT_CONNECT`             | -1017 | Open Bluetooth pairing / target device selector                      |
+| `KEYCODE_HID_CLOSE_MODE`             | -1018 | Close HID mode (with confirmation dialog)                            |
+| `KEYCODE_HID_OPEN_CLIPBOARD`         | -1020 | Toggle HID clipboard panel                                           |
+| `KEYCODE_HID_CLIPBOARD_ENTRY`        | -1021 | Clipboard entry slot (typed to host as HID keystrokes)               |
+| `KEYCODE_HID_CLIPBOARD_ERASE`        | -1022 | Clear all clipboard entries                                          |
+
+### Common USB HID Usage IDs (Page `0x07`, decimal)
+
+| Usage IDs | Keys |
+|-----------|------|
+| `4..29`   | `A..Z` |
+| `30..39`  | `1..9`, `0` |
+| `40..44`  | `Enter` (40), `Esc` (41), `Backspace` (42), `Tab` (43), `Space` (44) |
+| `45..56`  | `-` (45), `=` (46), `[` (47), `]` (48), `\` (49), `#` (50), `;` (51), `'` (52), `` ` `` (53), `,` (54), `.` (55), `/` (56) |
+| `57`      | `Caps Lock` |
+| `58..69`  | `F1..F12` |
+| `70..78`  | `PrtSc` (70), `ScrLk` (71), `Pause` (72), `Ins` (73), `Home` (74), `PgUp` (75), `Del` (76), `End` (77), `PgDn` (78) |
+| `79..82`  | `Right` (79), `Left` (80), `Down` (81), `Up` (82) |
+| `224..227`| `LCtrl` (224), `LShift` (225), `LAlt` (226), `LGUI/Super` (227) |
+| `228..231`| `RCtrl` (228), `RShift` (229), `RAlt` (230), `RGUI/Super` (231) |
 
 ---
 

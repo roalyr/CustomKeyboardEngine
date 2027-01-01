@@ -1,0 +1,70 @@
+{
+  "defaultKeyWidth": 10,
+  "defaultKeyHeight": 34,
+  "rows": [
+    {
+      "keys": [
+        {
+          "keyCodeHID": -1017,
+          "label": "BT",
+          "isModifier": true,
+          "comment": "Bluetooth pairing / connection picker"
+        },
+        {
+          "keyCodeHID": -1010,
+          "label": "Pad",
+          "isModifier": true,
+          "comment": "Toggle mouse/trackpad panel"
+        },
+        {
+          "keyCodeHID": -1011,
+          "label": "⇄",
+          "isModifier": true,
+          "comment": "Swap keyboard and mouse panels"
+        },
+        {
+          "keyCodeHID": -1012,
+          "icon": "@drawable/ic_zoom_in",
+          "isRepeatable": true,
+          "comment": "Widen mouse panel"
+        },
+        {
+          "keyCodeHID": -1013,
+          "icon": "@drawable/ic_zoom_out",
+          "isRepeatable": true,
+          "comment": "Narrow mouse panel"
+        },
+        {
+          "keyCodeHID": -1014,
+          "icon": "@drawable/ic_up_bold_arrow",
+          "isRepeatable": true,
+          "comment": "Shift HID stack up"
+        },
+        {
+          "keyCodeHID": -1015,
+          "icon": "@drawable/ic_down_bold_arrow",
+          "isRepeatable": true,
+          "comment": "Shift HID stack down"
+        },
+        {
+          "keyCodeHID": -1020,
+          "icon": "@drawable/ic_clipboard",
+          "isModifier": true,
+          "comment": "Toggle HID clipboard"
+        },
+        {
+          "keyCodeHID": -1016,
+          "label": "Lay",
+          "isModifier": true,
+          "comment": "Cycle HID keyboard layouts"
+        },
+        {
+          "keyCodeHID": -1018,
+          "icon": "@drawable/ic_close",
+          "isModifier": true,
+          "comment": "Close HID mode (with confirmation)"
+        }
+      ]
+    }
+  ]
+}

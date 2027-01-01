@@ -16,6 +16,8 @@
   "touchCorrectionX": 0.0,
   "touchCorrectionY": 0.0,
 
+  "touchpadSensitivity": 1.5,
+
   "themeMode": 0,
   "customAccentColor": ""
 }

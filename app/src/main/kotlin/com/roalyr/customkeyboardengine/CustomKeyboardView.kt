@@ -65,6 +65,7 @@ class CustomKeyboardView @JvmOverloads constructor(
     private var settings: KeyboardSettings = KeyboardSettings()
 
     private var keyboardActionListener: OnKeyboardActionListener? = null
+    private var hidTouchController: HidTouchController? = null
     private var isShiftOn = false
     private var isCtrlOn = false
     private var isAltOn = false
@@ -122,8 +123,18 @@ class CustomKeyboardView @JvmOverloads constructor(
 
     fun cancelAllEvents() {
         touchController.cancelAll()
+        hidTouchController?.cancelAll()
         handler.removeCallbacksAndMessages(null)
     }
+
+    internal fun createHidTouchScheduler(): TouchScheduler = touchScheduler
+
+    internal fun setHidTouchController(controller: HidTouchController?) {
+        hidTouchController?.cancelAll()
+        hidTouchController = controller
+    }
+
+    fun getResolvedBackgroundColor(): Int = getOrResolvePalette().keyboardBackgroundColor
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
@@ -163,6 +174,43 @@ class CustomKeyboardView @JvmOverloads constructor(
         val actionMasked = event.actionMasked
         val pointerIndex = event.actionIndex
         val pointerId = event.getPointerId(pointerIndex)
+
+        val hidController = hidTouchController
+        if (hidController != null) {
+            when (actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    val safeScaleX = if (scaleX > 0f) scaleX else 1f
+                    val safeScaleY = if (scaleY > 0f) scaleY else 1f
+                    val viewX = event.getX(pointerIndex)
+                    val viewY = event.getY(pointerIndex)
+                    val logicalX = (viewX / safeScaleX) + settings.touchCorrectionX
+                    val logicalY = (viewY / safeScaleY) + settings.touchCorrectionY
+                    val key = keyboard?.getKeyAt(logicalX, logicalY)
+                    val pointerDownUptime = if (actionMasked == MotionEvent.ACTION_DOWN) {
+                        event.downTime
+                    } else {
+                        event.eventTime
+                    }
+                    hidController.onPointerDown(pointerId, key, viewX, viewY, pointerDownUptime)
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    for (i in 0 until event.pointerCount) {
+                        hidController.onPointerMove(event.getPointerId(i), event.getX(i), event.getY(i))
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                    hidController.onPointerUp(pointerId)
+                    performClick()
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelAllEvents()
+                }
+            }
+            return true
+        }
 
         when (actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -429,7 +477,9 @@ class CustomKeyboardView @JvmOverloads constructor(
     ) {
         if (key.label == null) return
 
-        val isClipboardKey = key.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY
+        val isClipboardKey =
+            key.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY ||
+                key.keyCodeHID == Constants.KEYCODE_HID_CLIPBOARD_ENTRY
         paint.color = if (isModifier) palette.keyModifierLabelTextColor else palette.keyLabelTextColor
         paint.textSize = textSize
 

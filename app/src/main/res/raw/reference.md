@@ -113,6 +113,7 @@ This means individual layouts can override settings.json values by specifying th
 | `touchCorrectionY`        | Float | 0.0                                  | Vertical touch offset in logical pixels (positive = down)    |
 | `touchpadSensitivity`     | Float | 1.0                                  | Pointer delta multiplier for the HID touchpad button (`-1004`) |
 | `touchpadTapToClick`      | Boolean | true                               | Tap touchpad quickly without dragging to emit an LMB click     |
+| `hidKeepAlive`            | Boolean | true                               | Periodic 1.5s zero-delta HID ping to prevent BT Sniff Mode lag |
 | `hidSidePanelWidthFraction` | Float | 0.14                               | Width fraction of each HID side panel (pad / mouse buttons)    |
 | `hidSidePanelInnerRatio`  | Float | 0.92                                 | Portion of each side panel used by pad/buttons (rest is gap)   |
 | `themeMode`               | Int   | 0                                    | Theme override: 0=system, 1=force dark, 2=force light        |

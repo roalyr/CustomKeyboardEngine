@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothHidDeviceAppQosSettings
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -169,8 +170,6 @@ class BluetoothHidController(
         private const val PREFS_NAME = "cke_hid_prefs"
         private const val KEY_LAST_DEVICE_ADDRESS = "last_device_address"
         private const val PROXY_BIND_TIMEOUT_MS = 4000L
-        private const val MOUSE_REPORT_INTERVAL_MS = 8L // ~125 Hz L2CAP HID interrupt pacing
-        private const val MAX_CONGESTION_RETRIES = 6
 
         const val REPORT_ID_KEYBOARD = 1
         const val REPORT_ID_MOUSE = 2
@@ -264,11 +263,27 @@ class BluetoothHidController(
     private val mouseCoalescer = HidMouseMoveCoalescer()
     private val keyboardReportBuffer = ByteArray(8)
     private val mouseReportBuffer = ByteArray(3)
-    private var lastMouseReportUptimeMs = 0L
-    private var consecutiveCongestionCount = 0
+    private var lastReportSentUptimeMs = 0L
 
     @Volatile
     private var isMouseDrainScheduled = false
+
+    @Volatile
+    private var keepAliveEnabled = Constants.DEFAULT_HID_KEEP_ALIVE
+
+    private val keepAliveRunnable = object : Runnable {
+        override fun run() {
+            if (isStopping) return
+            if (keepAliveEnabled && connectedDevice != null) {
+                val idleMs = SystemClock.uptimeMillis() - lastReportSentUptimeMs
+                if (idleMs >= Constants.HID_KEEP_ALIVE_INTERVAL_MS - 100L && !mouseCoalescer.hasPending()) {
+                    sendMouseReportOnSenderThread(currentMouseButtons, 0, 0)
+                    lastReportSentUptimeMs = SystemClock.uptimeMillis()
+                }
+                reportSenderHandler.postDelayed(this, Constants.HID_KEEP_ALIVE_INTERVAL_MS)
+            }
+        }
+    }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -364,6 +379,7 @@ class BluetoothHidController(
                 if (isAlreadyConnected && pluggedDevice != null) {
                     connectedDevice = pluggedDevice
                     saveLastDeviceAddress(pluggedDevice.address)
+                    scheduleKeepAlive()
                     updateState(ConnectionState.CONNECTED, safeDeviceName(pluggedDevice))
                 } else {
                     updateState(ConnectionState.READY, null)
@@ -389,6 +405,7 @@ class BluetoothHidController(
                 BluetoothProfile.STATE_CONNECTED -> {
                     connectedDevice = device
                     saveLastDeviceAddress(device.address)
+                    scheduleKeepAlive()
                     updateState(ConnectionState.CONNECTED, name)
                 }
                 BluetoothProfile.STATE_CONNECTING -> {
@@ -398,6 +415,7 @@ class BluetoothHidController(
                     if (connectedDevice?.address == device.address) {
                         connectedDevice = null
                     }
+                    reportSenderHandler.removeCallbacks(keepAliveRunnable)
                     updateState(if (isRegistered) ConnectionState.READY else ConnectionState.IDLE, null)
                 }
             }
@@ -539,11 +557,23 @@ class BluetoothHidController(
             BluetoothHidDevice.SUBCLASS1_COMBO,
             COMPOSITE_HID_DESCRIPTOR
         )
+        // Explicit 11.25 ms (11250 us) low-latency HID Out-QoS prevents Unisoc/MediaTek controllers
+        // (e.g. Moto g06) from negotiating sluggish best-effort / deep-sniff polling intervals.
+        val outQos = BluetoothHidDeviceAppQosSettings(
+            BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+            800,
+            9,
+            0,
+            11250,
+            BluetoothHidDeviceAppQosSettings.MAX
+        )
         isRegisteringApp = true
         updateState(ConnectionState.REGISTERING, null)
         try {
-            // Pass null for inQos and outQos so Android's Bluetooth stack uses native default L2CAP QoS.
-            val ok = device.registerApp(sdp, null, null, callbackExecutor, hidCallback)
+            var ok = device.registerApp(sdp, null, outQos, callbackExecutor, hidCallback)
+            if (!ok) {
+                ok = device.registerApp(sdp, null, null, callbackExecutor, hidCallback)
+            }
             if (!ok) {
                 isRegisteringApp = false
                 updateState(
@@ -632,6 +662,39 @@ class BluetoothHidController(
         }
     }
 
+    fun setKeepAliveEnabled(enabled: Boolean) {
+        keepAliveEnabled = enabled
+        scheduleKeepAlive()
+    }
+
+    private fun scheduleKeepAlive() {
+        reportSenderHandler.removeCallbacks(keepAliveRunnable)
+        if (!isStopping && keepAliveEnabled && connectedDevice != null) {
+            reportSenderHandler.postDelayed(keepAliveRunnable, Constants.HID_KEEP_ALIVE_INTERVAL_MS)
+        }
+    }
+
+    /**
+     * Immediate zero-delta wake report on finger-down so a Bluetooth controller in Sniff Mode
+     * wakes up before the user's finger even starts sliding.
+     */
+    fun sendWakePing() {
+        if (isStopping || connectedDevice == null) return
+        reportSenderHandler.post {
+            if (!isStopping && !mouseCoalescer.hasPending()) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastReportSentUptimeMs >= 40L) {
+                    sendMouseReportOnSenderThread(currentMouseButtons, 0, 0)
+                    lastReportSentUptimeMs = now
+                }
+            }
+        }
+    }
+
+    /**
+     * Simple, zero-delay drain: sends queued deltas immediately without artificial timer delays
+     * or congestion-retry backlogs (preventing rubber-band lag on slower Bluetooth chips).
+     */
     private val drainMouseMoveRunnable = object : Runnable {
         override fun run() {
             isMouseDrainScheduled = false
@@ -639,30 +702,11 @@ class BluetoothHidController(
                 mouseCoalescer.clear()
                 return
             }
-            if (!mouseCoalescer.hasPending()) return
-
-            val now = SystemClock.uptimeMillis()
-            val elapsed = now - lastMouseReportUptimeMs
-            if (lastMouseReportUptimeMs > 0L && elapsed < MOUSE_REPORT_INTERVAL_MS) {
-                isMouseDrainScheduled = true
-                reportSenderHandler.postAtTime(this, lastMouseReportUptimeMs + MOUSE_REPORT_INTERVAL_MS)
-                return
-            }
-
-            val step = mouseCoalescer.pollNextStep() ?: return
-            val sent = sendMouseReportOnSenderThread(currentMouseButtons, step.first, step.second)
-            lastMouseReportUptimeMs = SystemClock.uptimeMillis()
-
-            if (!sent && connectedDevice != null && consecutiveCongestionCount < MAX_CONGESTION_RETRIES) {
-                consecutiveCongestionCount++
-                mouseCoalescer.requeueFront(step.first, step.second)
-            } else {
-                consecutiveCongestionCount = 0
-            }
-
-            if (mouseCoalescer.hasPending() && !isStopping) {
-                isMouseDrainScheduled = true
-                reportSenderHandler.postAtTime(this, lastMouseReportUptimeMs + MOUSE_REPORT_INTERVAL_MS)
+            var step = mouseCoalescer.pollNextStep()
+            while (step != null && !isStopping) {
+                sendMouseReportOnSenderThread(currentMouseButtons, step.first, step.second)
+                lastReportSentUptimeMs = SystemClock.uptimeMillis()
+                step = mouseCoalescer.pollNextStep()
             }
         }
     }
@@ -677,6 +721,7 @@ class BluetoothHidController(
         reportSenderHandler.post {
             if (!isStopping) {
                 sendKeyboardReportOnSenderThread(modifierMask, usagesSnapshot)
+                lastReportSentUptimeMs = SystemClock.uptimeMillis()
             }
         }
     }
@@ -688,19 +733,14 @@ class BluetoothHidController(
         reportSenderHandler.post {
             if (isStopping) return@post
             currentMouseButtons = masked
-            // Piggyback one pending cursor step into the button transition packet so clicks
-            // land at the exact cursor coordinate in a single atomic L2CAP report.
             val step = mouseCoalescer.pollNextStep()
             val dx = step?.first ?: 0
             val dy = step?.second ?: 0
             sendMouseReportOnSenderThread(masked, dx, dy)
-            lastMouseReportUptimeMs = SystemClock.uptimeMillis()
+            lastReportSentUptimeMs = SystemClock.uptimeMillis()
             if (mouseCoalescer.hasPending() && !isMouseDrainScheduled) {
                 isMouseDrainScheduled = true
-                reportSenderHandler.postAtTime(
-                    drainMouseMoveRunnable,
-                    lastMouseReportUptimeMs + MOUSE_REPORT_INTERVAL_MS
-                )
+                reportSenderHandler.post(drainMouseMoveRunnable)
             }
         }
     }

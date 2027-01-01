@@ -19,6 +19,7 @@
 
   "touchpadSensitivity": 1.0,
   "touchpadTapToClick": true,
+  "hidKeepAlive": true,
   "hidSidePanelWidthFraction": 0.14,
   "hidSidePanelInnerRatio": 0.92,
 

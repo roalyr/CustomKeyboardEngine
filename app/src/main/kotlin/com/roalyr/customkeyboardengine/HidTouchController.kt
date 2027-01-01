@@ -11,6 +11,7 @@ internal interface HidTouchListener {
     fun onMouseButtonsChanged(buttonsMask: Int)
     fun onMouseMove(dx: Int, dy: Int)
     fun onHidServiceAction(code: Int?, label: CharSequence?)
+    fun onTouchpadWake() {}
 }
 
 /**
@@ -22,7 +23,8 @@ internal class HidStateAggregator(
     private val onKeyboardReport: (modifierMask: Int, pressedUsages: List<Int>) -> Unit,
     private val onMouseButtonsReport: (buttonsMask: Int) -> Unit,
     private val onMouseMoveReport: (dx: Int, dy: Int) -> Unit,
-    private val onServiceAction: (code: Int?, label: CharSequence?) -> Unit
+    private val onServiceAction: (code: Int?, label: CharSequence?) -> Unit,
+    private val onTouchpadWakeReport: () -> Unit = {}
 ) {
     private data class SourceKeyboardState(
         var modifierMask: Int = 0,
@@ -55,6 +57,10 @@ internal class HidStateAggregator(
 
         override fun onHidServiceAction(code: Int?, label: CharSequence?) {
             onServiceAction(code, label)
+        }
+
+        override fun onTouchpadWake() {
+            onTouchpadWakeReport()
         }
     }
 
@@ -141,6 +147,7 @@ internal class HidTouchController(
             var remY: Float = 0f
             var movedBeyondSlop: Boolean = false
             var isDragLockedLmb: Boolean = false
+            var hasAnchoredFirstMove: Boolean = false
         }
         object ServiceKey : ActivePointer()
     }
@@ -224,6 +231,8 @@ internal class HidTouchController(
                     mouseButtonRefCounts[HidKeyTable.MOUSE_BUTTON_LEFT] =
                         (mouseButtonRefCounts[HidKeyTable.MOUSE_BUTTON_LEFT] ?: 0) + 1
                     emitMouseButtonsIfChanged()
+                } else {
+                    listener.onTouchpadWake()
                 }
                 activePointers[pointerId] = pad
             }
@@ -256,14 +265,29 @@ internal class HidTouchController(
             }
         }
 
+        // Re-anchor on the first hardware-filtered coordinate jump (> 2px on first move) so
+        // touch-IC firmware deadzone release never teleports the cursor on light initial touch,
+        // while pure sub-pixel / 1px moves still pass straight through.
+        if (!pad.hasAnchoredFirstMove) {
+            val stepDx = viewX - pad.lastX
+            val stepDy = viewY - pad.lastY
+            if (stepDx == 0f && stepDy == 0f) return
+            pad.hasAnchoredFirstMove = true
+            if (abs(stepDx) > 2.0f || abs(stepDy) > 2.0f) {
+                pad.lastX = viewX
+                pad.lastY = viewY
+                return
+            }
+        }
+
         val sensitivity = sensitivityProvider().coerceAtLeast(0.05f)
         val rawDx = (viewX - pad.lastX) * sensitivity + pad.remX
         val rawDy = (viewY - pad.lastY) * sensitivity + pad.remY
         pad.lastX = viewX
         pad.lastY = viewY
 
-        val totalDx = rawDx.roundToInt()
-        val totalDy = rawDy.roundToInt()
+        val totalDx = rawDx.toInt()
+        val totalDy = rawDy.toInt()
         pad.remX = rawDx - totalDx
         pad.remY = rawDy - totalDy
 

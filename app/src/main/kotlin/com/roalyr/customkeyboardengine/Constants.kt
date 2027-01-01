@@ -79,6 +79,8 @@ class Constants {
         const val TOUCHPAD_SENSITIVITY_MAX = 4.0f
         const val TOUCHPAD_SENSITIVITY_STEP = 0.1f
         const val DEFAULT_TOUCHPAD_TAP_TO_CLICK = true
+        const val DEFAULT_HID_KEEP_ALIVE = true
+        const val HID_KEEP_ALIVE_INTERVAL_MS = 1500L
         const val TOUCHPAD_TAP_TIMEOUT_MS = 200L
         const val TOUCHPAD_TAP_SLOP_PX = 14f
         const val TOUCHPAD_TAP_SLOP_DP = 6f

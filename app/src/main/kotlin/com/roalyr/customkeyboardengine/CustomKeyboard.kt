@@ -183,6 +183,7 @@ data class KeyboardSettings(
     // HID touchpad tuning
     val touchpadSensitivity: Float = Constants.DEFAULT_TOUCHPAD_SENSITIVITY,
     val touchpadTapToClick: Boolean = Constants.DEFAULT_TOUCHPAD_TAP_TO_CLICK,
+    val hidKeepAlive: Boolean = Constants.DEFAULT_HID_KEEP_ALIVE,
     val hidSidePanelWidthFraction: Float = Constants.HID_FIXED_SIDE_PANEL_WIDTH_FRACTION,
     val hidSidePanelInnerRatio: Float = Constants.HID_MOUSE_BUTTONS_INNER_WEIGHT,
 

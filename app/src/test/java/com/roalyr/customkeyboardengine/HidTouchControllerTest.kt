@@ -144,16 +144,15 @@ class HidTouchControllerTest {
         val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD, x = 0f, y = 0f, keyWidth = 50f, keyHeight = 50f)
         controller.onPointerDown(0, pad, viewX = 10f, viewY = 10f, pointerDownUptimeMillis = 0L)
 
-        // Sub-pixel accumulation with symmetric roundToInt():
-        // +0.3 * 1.5 = 0.45 (rounds to 0, keeps +0.45), then +0.3 * 1.5 = +0.90 (rounds to 1, keeps -0.10).
-        controller.onPointerMove(0, viewX = 10.3f, viewY = 10f)
+        // Sub-pixel accumulation with .toInt(): 0.5 * 1.5 = 0.75 (0 emitted, 0.75 kept), then +0.5 * 1.5 = 1.5 (1 emitted, 0.50 kept).
+        controller.onPointerMove(0, viewX = 10.5f, viewY = 10f)
         assertTrue(listener.mouseMoves.isEmpty())
-        controller.onPointerMove(0, viewX = 10.6f, viewY = 10f)
+        controller.onPointerMove(0, viewX = 11.0f, viewY = 10f)
         assertEquals(listOf(1 to 0), listener.mouseMoves)
 
-        // Move far outside button/view bounds: 200px * 1.5 - 0.10 = 299.90 -> rounds to 300 (split into 127, 127, 46).
+        // Move far outside button/view bounds: 200px * 1.5 + 0.50 = 300.5 -> 300 (split into 127, 127, 46).
         listener.mouseMoves.clear()
-        controller.onPointerMove(0, viewX = 210.6f, viewY = -90.0f)
+        controller.onPointerMove(0, viewX = 211.0f, viewY = -90.0f)
         val totalDx = listener.mouseMoves.sumOf { it.first }
         val totalDy = listener.mouseMoves.sumOf { it.second }
         assertEquals(300, totalDx)
@@ -293,13 +292,16 @@ class HidTouchControllerTest {
         controller.onPointerUp(0)
         assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT), listener.mouseButtonReports)
 
-        // Second touch down at 260ms (within 300ms window; tap #1 already released at 175ms) -> holds LMB while dragging
+        // Second touch down at 260ms (within 300ms window; tap #1 already released at 175ms) -> holds LMB while dragging.
+        // First large move (10 -> 20) re-anchors hardware deadzone jump; second move (20 -> 70, 15 -> 35) streams (50, 20).
         scheduler.advanceTo(260L)
         listener.mouseButtonReports.clear()
         listener.mouseMoves.clear()
         controller.onPointerDown(0, pad, viewX = 10f, viewY = 10f, pointerDownUptimeMillis = 260L)
         scheduler.advanceTo(500L)
-        controller.onPointerMove(0, viewX = 60f, viewY = 30f)
+        controller.onPointerMove(0, viewX = 20f, viewY = 15f)
+        assertTrue(listener.mouseMoves.isEmpty())
+        controller.onPointerMove(0, viewX = 70f, viewY = 35f)
         assertEquals(listOf(50 to 20), listener.mouseMoves)
         assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT), listener.mouseButtonReports)
 
@@ -309,28 +311,27 @@ class HidTouchControllerTest {
     }
 
     @Test
-    fun touchpad_symmetricSubPixelRounding_eliminatesReversalDeadband_andConservesDistance() {
+    fun touchpad_firstMoveReAnchor_suppressesInitialFirmwareJump_andConservesSubsequentMoves() {
         val listener = RecordingHidListener()
         val controller = HidTouchController(HidFakeScheduler(), listener, sensitivityProvider = { 1.0f })
         val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD)
 
         controller.onPointerDown(0, pad, viewX = 100f, viewY = 100f, pointerDownUptimeMillis = 0L)
-        // Move +0.6px -> immediately emits +1 (rem = -0.4)
-        controller.onPointerMove(0, viewX = 100.6f, viewY = 100f)
+        // Simulate hardware touch-IC dumping a 12px accumulated deadzone jump on very first ACTION_MOVE:
+        controller.onPointerMove(0, viewX = 112f, viewY = 108f)
+        assertTrue(listener.mouseMoves.isEmpty())
+
+        // Subsequent fine 1px and sub-pixel moves stream smoothly from the new anchor (112, 108):
+        controller.onPointerMove(0, viewX = 113f, viewY = 108f)
         assertEquals(listOf(1 to 0), listener.mouseMoves)
 
-        // Reverse by -0.6px back to 100.0 -> rawDx = -0.6 + (-0.4) = -1.0 -> immediately emits -1 (net 0!)
-        controller.onPointerMove(0, viewX = 100.0f, viewY = 100f)
-        assertEquals(listOf(1 to 0, -1 to 0), listener.mouseMoves)
-
-        // Stream 100 small 0.37px steps (= +37.0px total) -> cumulative integer steps must equal 37.
         listener.mouseMoves.clear()
-        var x = 100.0f
+        var x = 113.0f
         repeat(100) {
             x += 0.37f
-            controller.onPointerMove(0, viewX = x, viewY = 100f)
+            controller.onPointerMove(0, viewX = x, viewY = 108f)
         }
-        assertEquals(37, listener.mouseMoves.sumOf { it.first })
+        assertEquals(36, listener.mouseMoves.sumOf { it.first })
     }
 
     @Test
@@ -346,7 +347,8 @@ class HidTouchControllerTest {
         val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD)
 
         controller.onPointerDown(0, pad, viewX = 50f, viewY = 50f, pointerDownUptimeMillis = 0L)
-        controller.onPointerMove(0, viewX = 80f, viewY = 50f) // Moved 30px
+        controller.onPointerMove(0, viewX = 60f, viewY = 50f) // Re-anchors initial 10px jump
+        controller.onPointerMove(0, viewX = 90f, viewY = 50f) // Smoothly moves 30px
 
         // Stray second finger touches and quickly lifts on touchpad -> must NOT move cursor or click LMB.
         scheduler.advanceTo(40L)

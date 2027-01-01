@@ -195,18 +195,7 @@ class CustomKeyboardView @JvmOverloads constructor(
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    val historySize = event.historySize
-                    val pointerCount = event.pointerCount
-                    for (h in 0 until historySize) {
-                        for (i in 0 until pointerCount) {
-                            hidController.onPointerMove(
-                                event.getPointerId(i),
-                                event.getHistoricalX(i, h),
-                                event.getHistoricalY(i, h)
-                            )
-                        }
-                    }
-                    for (i in 0 until pointerCount) {
+                    for (i in 0 until event.pointerCount) {
                         hidController.onPointerMove(event.getPointerId(i), event.getX(i), event.getY(i))
                     }
                 }

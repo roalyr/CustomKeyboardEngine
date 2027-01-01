@@ -178,7 +178,9 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         clipboardManager.addPrimaryClipChangedListener(clipboardListener)
         CustomKeyboardClipboard.ensureMapSize(Constants.CLIPBOARD_MAX_SIZE)
 
-        hidController = BluetoothHidController(this, this)
+        hidController = BluetoothHidController(this, this).apply {
+            setKeepAliveEnabled(settings.hidKeepAlive)
+        }
         stateAggregator = HidStateAggregator(
             onKeyboardReport = { modMask, pressedUsages ->
                 currentModifierMask = modMask
@@ -193,6 +195,9 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
             },
             onServiceAction = { code, label ->
                 handleHidServiceAction(code, label)
+            },
+            onTouchpadWakeReport = {
+                hidController.sendWakePing()
             }
         )
 
@@ -235,6 +240,9 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
                     Constants.TOUCHPAD_SENSITIVITY_MAX
                 )
                 updateSensitivityDisplayBadge()
+            }
+            if (::hidController.isInitialized) {
+                hidController.setKeepAliveEnabled(settings.hidKeepAlive)
             }
             hidServiceView.updateSettings(settings)
             hidKeyboardView.updateSettings(settings)

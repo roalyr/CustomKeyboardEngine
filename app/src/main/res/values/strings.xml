@@ -1,14 +1,21 @@
 <resources>
     <string name="app_name">CustomKeyboardEngine</string>
 
+    <!-- Section headers -->
+    <string name="section_hid_mode">Bluetooth HID Keyboard &amp; Trackpad</string>
+    <string name="section_permissions">Permissions</string>
+    <string name="section_ime">Input Method (IME)</string>
+    <string name="section_configuration">Configuration &amp; Layouts</string>
+
     <!-- Buttons -->
-    <string name="btn_grant_storage">1. Grant Storage Permission</string>
-    <string name="btn_grant_overlay">2. Grant Overlay Permission</string>
-    <string name="btn_change_input">3. Change Input Method</string>
-    <string name="btn_copy_defaults">4. Copy (rewrite) default layouts and reference manual to working folder</string>
-    <string name="btn_copy_settings">5. Copy (rewrite) default settings.json to working folder</string>
-    <string name="btn_grant_bluetooth">6. Grant Bluetooth Permission (Android 12+)</string>
-    <string name="btn_launch_hid">7. Launch Bluetooth HID Keyboard &amp; Trackpad Mode</string>
+    <string name="btn_grant_storage">Grant Storage Permission</string>
+    <string name="btn_grant_overlay">Grant Overlay Permission</string>
+    <string name="btn_change_input">Change Input Method</string>
+    <string name="btn_open_settings">Open settings.json in Text Editor</string>
+    <string name="btn_copy_defaults">Copy (rewrite) default layouts and reference manual</string>
+    <string name="btn_copy_settings">Copy (rewrite) default settings.json</string>
+    <string name="btn_grant_bluetooth">Grant Bluetooth Permission (Android 12+)</string>
+    <string name="btn_launch_hid">Launch Bluetooth HID Mode</string>
     <string name="btn_github">Visit GitHub Page</string>
 
     <!-- Labels -->
@@ -27,6 +34,8 @@
     <string name="toast_defaults_copied">Default layouts and reference copied</string>
     <string name="toast_settings_copied">Default settings.json copied</string>
     <string name="toast_settings_failed">Failed to copy settings.json: %1$s</string>
+    <string name="toast_no_text_editor">No text editor app found to open settings.json.</string>
+    <string name="toast_open_settings_failed">Failed to open settings.json: %1$s</string>
     <string name="toast_folder_failed">Failed to create working folder</string>
     <string name="error_unknown_permission">Unknown permission type.</string>
     <string name="info_storage_not_required">Storage permission not required for Android 10+.</string>

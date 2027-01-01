@@ -1,0 +1,123 @@
+{
+  "defaultKeyWidth": 6.0,
+  "defaultKeyHeight": 46,
+  "rows": [
+    {
+      "defaultKeyHeight": 38,
+      "defaultKeyWidth": 5.8333,
+      "keys": [
+        { "keyCodeHID": 41, "keyWidth": 6.0, "comment": "Esc" },
+        { "keyCodeHID": 58, "comment": "F1" },
+        { "keyCodeHID": 59, "comment": "F2" },
+        { "keyCodeHID": 60, "comment": "F3" },
+        { "keyCodeHID": 61, "comment": "F4" },
+        { "keyCodeHID": 62, "comment": "F5" },
+        { "keyCodeHID": 63, "comment": "F6" },
+        { "keyCodeHID": 64, "comment": "F7" },
+        { "keyCodeHID": 65, "comment": "F8" },
+        { "keyCodeHID": 66, "comment": "F9" },
+        { "keyCodeHID": 67, "comment": "F10" },
+        { "keyCodeHID": 68, "comment": "F11" },
+        { "keyCodeHID": 69, "comment": "F12" },
+        { "keyCodeHID": 70, "keyWidth": 6.0, "comment": "Print Screen" },
+        { "keyCodeHID": 72, "keyWidth": 6.0, "comment": "Pause" },
+        { "keyCodeHID": 73, "keyWidth": 6.0, "comment": "Insert" },
+        { "keyCodeHID": 76, "keyWidth": 6.0, "comment": "Delete" }
+      ]
+    },
+    {
+      "defaultKeyWidth": 5.5,
+      "keys": [
+        { "keyCodeHID": 53, "comment": "Grave / Tilde (` ~)" },
+        { "keyCodeHID": 30, "comment": "1 !" },
+        { "keyCodeHID": 31, "comment": "2 @" },
+        { "keyCodeHID": 32, "comment": "3 #" },
+        { "keyCodeHID": 33, "comment": "4 $" },
+        { "keyCodeHID": 34, "comment": "5 %" },
+        { "keyCodeHID": 35, "comment": "6 ^" },
+        { "keyCodeHID": 36, "comment": "7 &" },
+        { "keyCodeHID": 37, "comment": "8 *" },
+        { "keyCodeHID": 38, "comment": "9 (" },
+        { "keyCodeHID": 39, "comment": "0 )" },
+        { "keyCodeHID": 45, "comment": "- _" },
+        { "keyCodeHID": 46, "comment": "= +" },
+        { "keyCodeHID": 42, "keyWidth": 12.5, "comment": "Backspace" },
+        { "keyCodeHID": 74, "keyWidth": 8.0, "comment": "Home" },
+        { "keyCodeHID": 75, "keyWidth": 8.0, "comment": "Page Up" }
+      ]
+    },
+    {
+      "defaultKeyWidth": 5.7,
+      "keys": [
+        { "keyCodeHID": 43, "keyWidth": 8.5, "comment": "Tab" },
+        { "keyCodeHID": 20, "comment": "Q" },
+        { "keyCodeHID": 26, "comment": "W" },
+        { "keyCodeHID": 8, "comment": "E" },
+        { "keyCodeHID": 21, "comment": "R" },
+        { "keyCodeHID": 23, "comment": "T" },
+        { "keyCodeHID": 28, "comment": "Y" },
+        { "keyCodeHID": 24, "comment": "U" },
+        { "keyCodeHID": 12, "comment": "I" },
+        { "keyCodeHID": 18, "comment": "O" },
+        { "keyCodeHID": 19, "comment": "P" },
+        { "keyCodeHID": 47, "comment": "[ {" },
+        { "keyCodeHID": 48, "comment": "] }" },
+        { "keyCodeHID": 49, "keyWidth": 7.1, "comment": "\\ |" },
+        { "keyCodeHID": 77, "keyWidth": 8.0, "comment": "End" },
+        { "keyCodeHID": 78, "keyWidth": 8.0, "comment": "Page Down" }
+      ]
+    },
+    {
+      "defaultKeyWidth": 6.0,
+      "keys": [
+        { "keyCodeHID": 57, "keyWidth": 10.5, "comment": "Caps Lock" },
+        { "keyCodeHID": 4, "comment": "A" },
+        { "keyCodeHID": 22, "comment": "S" },
+        { "keyCodeHID": 7, "comment": "D" },
+        { "keyCodeHID": 9, "comment": "F" },
+        { "keyCodeHID": 10, "comment": "G" },
+        { "keyCodeHID": 11, "comment": "H" },
+        { "keyCodeHID": 13, "comment": "J" },
+        { "keyCodeHID": 14, "comment": "K" },
+        { "keyCodeHID": 15, "comment": "L" },
+        { "keyCodeHID": 51, "comment": "; :" },
+        { "keyCodeHID": 52, "comment": "' \"" },
+        { "keyCodeHID": 40, "keyWidth": 15.5, "comment": "Enter" },
+        { "keyCodeHID": 101, "keyWidth": 8.0, "comment": "Menu / Application" }
+      ]
+    },
+    {
+      "defaultKeyWidth": 6.4,
+      "keys": [
+        { "keyCodeHID": 225, "keyWidth": 11.6, "comment": "Left Shift" },
+        { "keyCodeHID": 29, "comment": "Z" },
+        { "keyCodeHID": 27, "comment": "X" },
+        { "keyCodeHID": 6, "comment": "C" },
+        { "keyCodeHID": 25, "comment": "V" },
+        { "keyCodeHID": 5, "comment": "B" },
+        { "keyCodeHID": 17, "comment": "N" },
+        { "keyCodeHID": 16, "comment": "M" },
+        { "keyCodeHID": 54, "comment": ", <" },
+        { "keyCodeHID": 55, "comment": ". >" },
+        { "keyCodeHID": 56, "comment": "/ ?" },
+        { "keyCodeHID": 229, "keyWidth": 10.8, "comment": "Right Shift" },
+        { "keyCodeHID": 82, "keyWidth": 6.8, "comment": "Up Arrow" },
+        { "keyCodeHID": -1000, "keyWidth": 6.8, "label": "", "isModifier": true, "comment": "Dummy Fn key" }
+      ]
+    },
+    {
+      "defaultKeyWidth": 6.8,
+      "keys": [
+        { "keyCodeHID": 224, "keyWidth": 9.0, "comment": "Left Ctrl" },
+        { "keyCodeHID": 227, "keyWidth": 8.0, "comment": "Left GUI / Super" },
+        { "keyCodeHID": 226, "keyWidth": 8.0, "comment": "Left Alt" },
+        { "keyCodeHID": 44, "keyWidth": 39.6, "comment": "Space" },
+        { "keyCodeHID": 230, "keyWidth": 7.5, "comment": "Right Alt / AltGr" },
+        { "keyCodeHID": 228, "keyWidth": 7.5, "comment": "Right Ctrl" },
+        { "keyCodeHID": 80, "comment": "Left Arrow" },
+        { "keyCodeHID": 81, "comment": "Down Arrow" },
+        { "keyCodeHID": 79, "comment": "Right Arrow" }
+      ]
+    }
+  ]
+}

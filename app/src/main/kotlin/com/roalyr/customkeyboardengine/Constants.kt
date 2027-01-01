@@ -8,8 +8,10 @@ class Constants {
         const val LAYOUT_SERVICE_DEFAULT = "keyboard_service_default"
         const val LAYOUT_CLIPBOARD_DEFAULT = "keyboard_clipboard_default"
         const val LAYOUT_HID_DEFAULT = "keyboard_hid_qwerty_default"
+        const val LAYOUT_HID_EXTENDED_DEFAULT = "keyboard_hid_extended_default"
         const val LAYOUT_HID_SERVICE_DEFAULT = "keyboard_hid_service_default"
         const val LAYOUT_HID_MOUSE_DEFAULT = "keyboard_hid_mouse_default"
+        const val LAYOUT_HID_MOUSE_BUTTONS_DEFAULT = "keyboard_hid_mouse_buttons_default"
         const val LAYOUT_HID_CLIPBOARD_DEFAULT = "keyboard_hid_clipboard_default"
         const val REFERENCE_DEFAULT = "reference.md"
 
@@ -67,12 +69,27 @@ class Constants {
         const val KEYCODE_HID_OPEN_CLIPBOARD = -1020
         const val KEYCODE_HID_CLIPBOARD_ENTRY = -1021
         const val KEYCODE_HID_CLIPBOARD_ERASE = -1022
+        const val KEYCODE_HID_SENSITIVITY_DOWN = -1023
+        const val KEYCODE_HID_SENSITIVITY_DISPLAY = -1024
+        const val KEYCODE_HID_SENSITIVITY_UP = -1025
 
         // HID touchpad & split panel defaults.
-        const val DEFAULT_TOUCHPAD_SENSITIVITY = 1.5f
-        const val HID_DEFAULT_MOUSE_PANEL_WIDTH_FRACTION = 0.28f
-        const val HID_MIN_MOUSE_PANEL_WIDTH_FRACTION = 0.15f
-        const val HID_MAX_MOUSE_PANEL_WIDTH_FRACTION = 0.50f
+        const val DEFAULT_TOUCHPAD_SENSITIVITY = 1.0f
+        const val TOUCHPAD_SENSITIVITY_MIN = 0.2f
+        const val TOUCHPAD_SENSITIVITY_MAX = 4.0f
+        const val TOUCHPAD_SENSITIVITY_STEP = 0.1f
+        const val DEFAULT_TOUCHPAD_TAP_TO_CLICK = true
+        const val TOUCHPAD_TAP_TIMEOUT_MS = 200L
+        const val TOUCHPAD_TAP_SLOP_PX = 14f
+        const val TOUCHPAD_TAP_SLOP_DP = 6f
+        const val TOUCHPAD_TAP_CLICK_DURATION_MS = 25L
+        const val TOUCHPAD_DOUBLE_TAP_WINDOW_MS = 300L
+        const val HID_DEFAULT_MOUSE_PANEL_WIDTH_FRACTION = 0.14f
+        const val HID_MIN_MOUSE_PANEL_WIDTH_FRACTION = 0.14f
+        const val HID_MAX_MOUSE_PANEL_WIDTH_FRACTION = 0.45f
+        const val HID_FIXED_SIDE_PANEL_WIDTH_FRACTION = 0.14f
+        const val HID_MOUSE_BUTTONS_INNER_WEIGHT = 0.92f
+        const val HID_MOUSE_BUTTONS_WIDTH_FRACTION = 0.08f
 
         // Default values.
         const val DEFAULT_KEY_HEIGHT = 40f // Logical DP
@@ -115,6 +132,7 @@ class Constants {
         const val TEXT_SIZE_FACTOR_PRIMARY_LABEL = 0.37f
         const val TEXT_SIZE_FACTOR_CENTERED_LABEL = 0.5f
         const val TEXT_SIZE_FACTOR_MODIFIER_LABEL = 0.4f
+        const val DEFAULT_MAX_KEY_LABEL_SIZE = 22.0f // Logical DP cap for primary key labels (<= 0 disables)
         const val SMALL_LABEL_Y_POSITION_FACTOR = 0.35f
         const val LABEL_Y_OFFSET_FACTOR = 0.3f
         const val CLIPBOARD_KEY_PADDING_FACTOR = 0.1f

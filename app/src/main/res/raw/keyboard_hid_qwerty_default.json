@@ -1,9 +1,9 @@
 {
   "defaultKeyWidth": 6.8,
-  "defaultKeyHeight": 42,
+  "defaultKeyHeight": 46,
   "rows": [
     {
-      "defaultKeyHeight": 34,
+      "defaultKeyHeight": 38,
       "defaultKeyWidth": 7.1667,
       "keys": [
         { "keyCodeHID": 41, "keyWidth": 7.0, "comment": "Esc" },
@@ -79,9 +79,9 @@
       ]
     },
     {
-      "defaultKeyWidth": 6.8,
+      "defaultKeyWidth": 6.4,
       "keys": [
-        { "keyCodeHID": 225, "keyWidth": 15.0, "comment": "Left Shift" },
+        { "keyCodeHID": 225, "keyWidth": 11.6, "comment": "Left Shift" },
         { "keyCodeHID": 29, "comment": "Z" },
         { "keyCodeHID": 27, "comment": "X" },
         { "keyCodeHID": 6, "comment": "C" },
@@ -92,8 +92,9 @@
         { "keyCodeHID": 54, "comment": ", <" },
         { "keyCodeHID": 55, "comment": ". >" },
         { "keyCodeHID": 56, "comment": "/ ?" },
-        { "keyCodeHID": 229, "keyWidth": 10.2, "comment": "Right Shift" },
-        { "keyCodeHID": 82, "comment": "Up Arrow" }
+        { "keyCodeHID": 229, "keyWidth": 10.8, "comment": "Right Shift" },
+        { "keyCodeHID": 82, "keyWidth": 6.8, "comment": "Up Arrow" },
+        { "keyCodeHID": -1000, "keyWidth": 6.8, "label": "", "isModifier": true, "comment": "Dummy Fn key" }
       ]
     },
     {

@@ -28,6 +28,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Full-screen landscape Bluetooth HID Keyboard & Trackpad activity.
@@ -51,8 +53,13 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
     private lateinit var topSpacer: View
     private lateinit var hidServiceView: CustomKeyboardView
     private lateinit var splitContainer: LinearLayout
+    private lateinit var mouseContainer: LinearLayout
+    private lateinit var mouseGapView: View
+    private lateinit var mouseButtonsContainer: LinearLayout
+    private lateinit var mouseButtonsGapView: View
     private lateinit var hidKeyboardView: CustomKeyboardView
     private lateinit var hidMouseView: CustomKeyboardView
+    private lateinit var hidMouseButtonsView: CustomKeyboardView
 
     private lateinit var settings: KeyboardSettings
     private lateinit var hidController: BluetoothHidController
@@ -68,6 +75,7 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
     private var currentHidLayoutIndex = 0
     private var serviceLayout: CustomKeyboard? = null
     private var mouseLayout: CustomKeyboard? = null
+    private var mouseButtonsLayout: CustomKeyboard? = null
     private var clipboardLayout: CustomKeyboard? = null
 
     private var isMousePanelOpen = true
@@ -75,6 +83,8 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
     private var mouseWidthFraction = Constants.HID_DEFAULT_MOUSE_PANEL_WIDTH_FRACTION
     private var isClipboardOpen = false
     private var verticalOffsetPx = 0
+    private var currentTouchpadSensitivity: Float = Constants.DEFAULT_TOUCHPAD_SENSITIVITY
+    private var lastLoadedSettingsSensitivity: Float = Constants.DEFAULT_TOUCHPAD_SENSITIVITY
 
     private var currentModifierMask = 0
     private var isHostCapsLockOn = false
@@ -158,6 +168,11 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         settings = SettingsManager.loadSettings(this) { error ->
             Log.e(TAG, error)
         }
+        lastLoadedSettingsSensitivity = settings.touchpadSensitivity
+        currentTouchpadSensitivity = settings.touchpadSensitivity.coerceIn(
+            Constants.TOUCHPAD_SENSITIVITY_MIN,
+            Constants.TOUCHPAD_SENSITIVITY_MAX
+        )
 
         clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboardManager.addPrimaryClipChangedListener(clipboardListener)
@@ -208,6 +223,26 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        if (::hidServiceView.isInitialized) {
+            SettingsManager.reloadSettings()
+            settings = SettingsManager.loadSettings(this) { error ->
+                Log.e(TAG, error)
+            }
+            if (settings.touchpadSensitivity != lastLoadedSettingsSensitivity) {
+                lastLoadedSettingsSensitivity = settings.touchpadSensitivity
+                currentTouchpadSensitivity = settings.touchpadSensitivity.coerceIn(
+                    Constants.TOUCHPAD_SENSITIVITY_MIN,
+                    Constants.TOUCHPAD_SENSITIVITY_MAX
+                )
+                updateSensitivityDisplayBadge()
+            }
+            hidServiceView.updateSettings(settings)
+            hidKeyboardView.updateSettings(settings)
+            hidMouseView.updateSettings(settings)
+            hidMouseButtonsView.updateSettings(settings)
+            updateSplitContainerOrderAndSizes()
+            updateThemeBackground()
+        }
         HidForegroundService.start(this)
         if (::hidController.isInitialized) {
             hidController.ensureStarted()
@@ -300,7 +335,22 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         }
 
         hidKeyboardView = CustomKeyboardView(this)
-        hidMouseView = CustomKeyboardView(this)
+        hidMouseView = CustomKeyboardView(this).apply {
+            isSoundEffectsEnabled = false
+        }
+        hidMouseButtonsView = CustomKeyboardView(this)
+        mouseContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            weightSum = 1f
+        }
+        mouseGapView = View(this)
+        mouseButtonsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            weightSum = 1f
+        }
+        mouseButtonsGapView = View(this)
 
         rootLayout.addView(topSpacer)
         rootLayout.addView(hidServiceView)
@@ -310,26 +360,43 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
     }
 
     private fun attachHidTouchControllers() {
-        val sensitivityProvider: () -> Float = { settings.touchpadSensitivity }
+        val sensitivityProvider: () -> Float = { currentTouchpadSensitivity }
+        val tapToClickProvider: () -> Boolean = { settings.touchpadTapToClick }
+        val densityTapSlopPx = Constants.TOUCHPAD_TAP_SLOP_DP * resources.displayMetrics.density
         hidServiceView.setHidTouchController(
             HidTouchController(
                 scheduler = hidServiceView.createHidTouchScheduler(),
                 listener = stateAggregator.createListener("service"),
-                sensitivityProvider = sensitivityProvider
+                sensitivityProvider = sensitivityProvider,
+                tapToClickProvider = tapToClickProvider,
+                tapSlopPx = densityTapSlopPx
             )
         )
         hidKeyboardView.setHidTouchController(
             HidTouchController(
                 scheduler = hidKeyboardView.createHidTouchScheduler(),
                 listener = stateAggregator.createListener("keyboard"),
-                sensitivityProvider = sensitivityProvider
+                sensitivityProvider = sensitivityProvider,
+                tapToClickProvider = tapToClickProvider,
+                tapSlopPx = densityTapSlopPx
             )
         )
         hidMouseView.setHidTouchController(
             HidTouchController(
                 scheduler = hidMouseView.createHidTouchScheduler(),
                 listener = stateAggregator.createListener("mouse"),
-                sensitivityProvider = sensitivityProvider
+                sensitivityProvider = sensitivityProvider,
+                tapToClickProvider = tapToClickProvider,
+                tapSlopPx = densityTapSlopPx
+            )
+        )
+        hidMouseButtonsView.setHidTouchController(
+            HidTouchController(
+                scheduler = hidMouseButtonsView.createHidTouchScheduler(),
+                listener = stateAggregator.createListener("mouse_buttons"),
+                sensitivityProvider = sensitivityProvider,
+                tapToClickProvider = tapToClickProvider,
+                tapSlopPx = densityTapSlopPx
             )
         )
     }
@@ -349,6 +416,7 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         }
         if (hidLayouts.isEmpty()) {
             loadRawHidLayout(R.raw.keyboard_hid_qwerty_default)?.let { hidLayouts.add(it) }
+            loadRawHidLayout(R.raw.keyboard_hid_extended_default)?.let { hidLayouts.add(it) }
         }
         if (currentHidLayoutIndex !in hidLayouts.indices) {
             currentHidLayoutIndex = 0
@@ -361,6 +429,10 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         mouseLayout = loadServiceHidLayout(
             Constants.LAYOUT_HID_MOUSE_DEFAULT,
             R.raw.keyboard_hid_mouse_default
+        )
+        mouseButtonsLayout = loadServiceHidLayout(
+            Constants.LAYOUT_HID_MOUSE_BUTTONS_DEFAULT,
+            R.raw.keyboard_hid_mouse_buttons_default
         )
         clipboardLayout = loadServiceHidLayout(
             Constants.LAYOUT_HID_CLIPBOARD_DEFAULT,
@@ -392,9 +464,11 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         hidServiceView.updateSettings(settings)
         hidKeyboardView.updateSettings(settings)
         hidMouseView.updateSettings(settings)
+        hidMouseButtonsView.updateSettings(settings)
 
         serviceLayout?.let { hidServiceView.updateKeyboard(it) }
         mouseLayout?.let { hidMouseView.updateKeyboard(it) }
+        mouseButtonsLayout?.let { hidMouseButtonsView.updateKeyboard(it) }
 
         val activeMain = if (isClipboardOpen) clipboardLayout else hidLayouts.getOrNull(currentHidLayoutIndex)
         activeMain?.let { keyboard ->
@@ -406,8 +480,35 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
             }
         }
         updateBtKeyStatusBadge()
+        updateSensitivityDisplayBadge()
         syncMetaVisualState()
         updateThemeBackground()
+    }
+
+    private fun updateSensitivityDisplayBadge() {
+        val serviceKb = hidServiceView.keyboard ?: return
+        val text = String.format(Locale.US, "%.1f", currentTouchpadSensitivity)
+        var changed = false
+        serviceKb.getAllKeys().forEach { key ->
+            if (key.keyCodeHID == Constants.KEYCODE_HID_SENSITIVITY_DISPLAY) {
+                if (key.label != text) {
+                    key.label = text
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            hidServiceView.invalidateAllKeys()
+        }
+    }
+
+    private fun adjustTouchpadSensitivity(delta: Float) {
+        val stepped = ((currentTouchpadSensitivity + delta) * 10f).roundToInt() / 10f
+        currentTouchpadSensitivity = stepped.coerceIn(
+            Constants.TOUCHPAD_SENSITIVITY_MIN,
+            Constants.TOUCHPAD_SENSITIVITY_MAX
+        )
+        updateSensitivityDisplayBadge()
     }
 
     private fun updateBtKeyStatusBadge() {
@@ -438,43 +539,99 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         val bg = hidKeyboardView.getResolvedBackgroundColor()
         rootLayout.setBackgroundColor(bg)
         splitContainer.setBackgroundColor(bg)
+        mouseContainer.setBackgroundColor(bg)
+        mouseGapView.setBackgroundColor(bg)
+        mouseButtonsContainer.setBackgroundColor(bg)
+        mouseButtonsGapView.setBackgroundColor(bg)
         topSpacer.setBackgroundColor(bg)
     }
 
     private fun updateSplitContainerOrderAndSizes() {
         splitContainer.removeAllViews()
-        val totalWidth = resources.displayMetrics.widthPixels
+        mouseContainer.removeAllViews()
+        mouseButtonsContainer.removeAllViews()
+        splitContainer.weightSum = 1f
 
         if (isMousePanelOpen) {
-            val mouseWidthPx = (totalWidth * mouseWidthFraction).toInt().coerceAtLeast(1)
-            val keyboardWidthPx = (totalWidth - mouseWidthPx).coerceAtLeast(1)
+            val sideWeight = settings.hidSidePanelWidthFraction.coerceIn(0.05f, 0.40f)
+            val kbWeight = (1f - sideWeight - sideWeight).coerceAtLeast(0.40f)
+            val innerPanelWeight = settings.hidSidePanelInnerRatio.coerceIn(0.50f, 1.0f)
+            val gapInnerWeight = (1f - innerPanelWeight).coerceAtLeast(0f)
 
             val kbParams = LinearLayout.LayoutParams(
-                keyboardWidthPx,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                kbWeight
             )
-            val mouseParams = LinearLayout.LayoutParams(
-                mouseWidthPx,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+            val mouseContainerParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                sideWeight
+            )
+            val buttonsContainerParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                sideWeight
+            )
+            val mouseInnerParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                innerPanelWeight
+            )
+            val mouseGapInnerParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                gapInnerWeight
+            )
+            val buttonsInnerParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                innerPanelWeight
+            )
+            val gapInnerParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                gapInnerWeight
             )
 
             hidKeyboardView.layoutParams = kbParams
-            hidMouseView.layoutParams = mouseParams
+            mouseContainer.layoutParams = mouseContainerParams
+            hidMouseView.layoutParams = mouseInnerParams
+            mouseGapView.layoutParams = mouseGapInnerParams
+            mouseButtonsContainer.layoutParams = buttonsContainerParams
+            hidMouseButtonsView.layoutParams = buttonsInnerParams
+            mouseButtonsGapView.layoutParams = gapInnerParams
+            mouseContainer.visibility = View.VISIBLE
             hidMouseView.visibility = View.VISIBLE
+            mouseButtonsContainer.visibility = View.VISIBLE
+            hidMouseButtonsView.visibility = View.VISIBLE
 
             if (isMouseOnLeft) {
-                splitContainer.addView(hidMouseView)
+                mouseContainer.addView(hidMouseView)
+                mouseContainer.addView(mouseGapView)
+                mouseButtonsContainer.addView(mouseButtonsGapView)
+                mouseButtonsContainer.addView(hidMouseButtonsView)
+                splitContainer.addView(mouseContainer)
                 splitContainer.addView(hidKeyboardView)
+                splitContainer.addView(mouseButtonsContainer)
             } else {
+                mouseButtonsContainer.addView(hidMouseButtonsView)
+                mouseButtonsContainer.addView(mouseButtonsGapView)
+                mouseContainer.addView(mouseGapView)
+                mouseContainer.addView(hidMouseView)
+                splitContainer.addView(mouseButtonsContainer)
                 splitContainer.addView(hidKeyboardView)
-                splitContainer.addView(hidMouseView)
+                splitContainer.addView(mouseContainer)
             }
         } else {
             hidKeyboardView.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+            mouseContainer.visibility = View.GONE
             hidMouseView.visibility = View.GONE
+            mouseButtonsContainer.visibility = View.GONE
+            hidMouseButtonsView.visibility = View.GONE
             splitContainer.addView(hidKeyboardView)
         }
 
@@ -497,6 +654,7 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         when (code) {
             Constants.KEYCODE_HID_TOGGLE_MOUSE_PANEL -> {
                 hidMouseView.cancelAllEvents()
+                hidMouseButtonsView.cancelAllEvents()
                 isMousePanelOpen = !isMousePanelOpen
                 updateSplitContainerOrderAndSizes()
             }
@@ -564,6 +722,14 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
                 synchronizeClipboardKeys()
             }
 
+            Constants.KEYCODE_HID_SENSITIVITY_DOWN -> {
+                adjustTouchpadSensitivity(-Constants.TOUCHPAD_SENSITIVITY_STEP)
+            }
+
+            Constants.KEYCODE_HID_SENSITIVITY_UP -> {
+                adjustTouchpadSensitivity(+Constants.TOUCHPAD_SENSITIVITY_STEP)
+            }
+
             Constants.KEYCODE_HID_BT_CONNECT -> {
                 showBluetoothConnectDialog()
             }
@@ -627,6 +793,7 @@ class ActivityHidKeyboard : AppCompatActivity(), BluetoothHidController.Listener
         if (::hidServiceView.isInitialized) hidServiceView.cancelAllEvents()
         if (::hidKeyboardView.isInitialized) hidKeyboardView.cancelAllEvents()
         if (::hidMouseView.isInitialized) hidMouseView.cancelAllEvents()
+        if (::hidMouseButtonsView.isInitialized) hidMouseButtonsView.cancelAllEvents()
         if (::stateAggregator.isInitialized) stateAggregator.clearAll()
         if (::hidController.isInitialized) hidController.releaseAll()
     }

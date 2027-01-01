@@ -12,11 +12,15 @@
   "renderedKeyGap": 5.0,
   "renderedRowGap": 5.0,
   "keyCornerRadiusFactor": 0.1,
+  "maxKeyLabelSize": 22.0,
 
   "touchCorrectionX": 0.0,
   "touchCorrectionY": 0.0,
 
-  "touchpadSensitivity": 1.5,
+  "touchpadSensitivity": 1.0,
+  "touchpadTapToClick": true,
+  "hidSidePanelWidthFraction": 0.14,
+  "hidSidePanelInnerRatio": 0.92,
 
   "themeMode": 0,
   "customAccentColor": ""

@@ -12,11 +12,65 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
+
+/**
+ * Thread-safe relative mouse delta accumulator that coalesces high-frequency touch deltas,
+ * extracts `[-127..127]` HID steps, and preserves unsent deltas if L2CAP is momentarily congested.
+ */
+internal class HidMouseMoveCoalescer {
+    private val lock = Any()
+    private var pendingDx = 0
+    private var pendingDy = 0
+
+    fun accumulate(dx: Int, dy: Int): Boolean {
+        if (dx == 0 && dy == 0) return false
+        synchronized(lock) {
+            pendingDx += dx
+            pendingDy += dy
+            return pendingDx != 0 || pendingDy != 0
+        }
+    }
+
+    fun pollNextStep(): Pair<Int, Int>? {
+        synchronized(lock) {
+            if (pendingDx == 0 && pendingDy == 0) return null
+            val stepX = pendingDx.coerceIn(-127, 127)
+            val stepY = pendingDy.coerceIn(-127, 127)
+            pendingDx -= stepX
+            pendingDy -= stepY
+            return stepX to stepY
+        }
+    }
+
+    fun requeueFront(stepX: Int, stepY: Int) {
+        if (stepX == 0 && stepY == 0) return
+        synchronized(lock) {
+            pendingDx += stepX
+            pendingDy += stepY
+        }
+    }
+
+    fun hasPending(): Boolean {
+        synchronized(lock) {
+            return pendingDx != 0 || pendingDy != 0
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            pendingDx = 0
+            pendingDy = 0
+        }
+    }
+}
 
 /**
  * Pure Kotlin helper that converts printable ASCII strings into sequential HID keyboard reports
@@ -115,6 +169,8 @@ class BluetoothHidController(
         private const val PREFS_NAME = "cke_hid_prefs"
         private const val KEY_LAST_DEVICE_ADDRESS = "last_device_address"
         private const val PROXY_BIND_TIMEOUT_MS = 4000L
+        private const val MOUSE_REPORT_INTERVAL_MS = 8L // ~125 Hz L2CAP HID interrupt pacing
+        private const val MAX_CONGESTION_RETRIES = 6
 
         const val REPORT_ID_KEYBOARD = 1
         const val REPORT_ID_MOUSE = 2
@@ -200,6 +256,20 @@ class BluetoothHidController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val callbackExecutor = Executors.newSingleThreadExecutor()
+    private val reportSenderThread = HandlerThread(
+        "CkeHidReportSender",
+        Process.THREAD_PRIORITY_URGENT_DISPLAY
+    ).apply { start() }
+    private val reportSenderHandler = Handler(reportSenderThread.looper)
+    private val mouseCoalescer = HidMouseMoveCoalescer()
+    private val keyboardReportBuffer = ByteArray(8)
+    private val mouseReportBuffer = ByteArray(3)
+    private var lastMouseReportUptimeMs = 0L
+    private var consecutiveCongestionCount = 0
+
+    @Volatile
+    private var isMouseDrainScheduled = false
+
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager?.adapter
@@ -562,60 +632,151 @@ class BluetoothHidController(
         }
     }
 
-    @SuppressLint("MissingPermission")
-    fun sendKeyboardReport(modifierMask: Int, pressedUsages: List<Int>) {
-        val proxy = hidDevice ?: return
-        val target = connectedDevice ?: return
-        if (!hasConnectPermission()) return
-        val report = ByteArray(8)
-        report[0] = (modifierMask and 0xFF).toByte()
-        report[1] = 0
-        for (i in 0 until minOf(pressedUsages.size, HidKeyTable.MAX_6KRO_KEYS)) {
-            report[2 + i] = (pressedUsages[i] and 0xFF).toByte()
-        }
-        try {
-            proxy.sendReport(target, REPORT_ID_KEYBOARD, report)
-        } catch (_: SecurityException) {
+    private val drainMouseMoveRunnable = object : Runnable {
+        override fun run() {
+            isMouseDrainScheduled = false
+            if (isStopping) {
+                mouseCoalescer.clear()
+                return
+            }
+            if (!mouseCoalescer.hasPending()) return
+
+            val now = SystemClock.uptimeMillis()
+            val elapsed = now - lastMouseReportUptimeMs
+            if (lastMouseReportUptimeMs > 0L && elapsed < MOUSE_REPORT_INTERVAL_MS) {
+                isMouseDrainScheduled = true
+                reportSenderHandler.postAtTime(this, lastMouseReportUptimeMs + MOUSE_REPORT_INTERVAL_MS)
+                return
+            }
+
+            val step = mouseCoalescer.pollNextStep() ?: return
+            val sent = sendMouseReportOnSenderThread(currentMouseButtons, step.first, step.second)
+            lastMouseReportUptimeMs = SystemClock.uptimeMillis()
+
+            if (!sent && connectedDevice != null && consecutiveCongestionCount < MAX_CONGESTION_RETRIES) {
+                consecutiveCongestionCount++
+                mouseCoalescer.requeueFront(step.first, step.second)
+            } else {
+                consecutiveCongestionCount = 0
+            }
+
+            if (mouseCoalescer.hasPending() && !isStopping) {
+                isMouseDrainScheduled = true
+                reportSenderHandler.postAtTime(this, lastMouseReportUptimeMs + MOUSE_REPORT_INTERVAL_MS)
+            }
         }
     }
 
-    @SuppressLint("MissingPermission")
+    fun sendKeyboardReport(modifierMask: Int, pressedUsages: List<Int>) {
+        if (isStopping) return
+        val usagesSnapshot = if (pressedUsages.isEmpty()) {
+            IntArray(0)
+        } else {
+            IntArray(minOf(pressedUsages.size, HidKeyTable.MAX_6KRO_KEYS)) { pressedUsages[it] }
+        }
+        reportSenderHandler.post {
+            if (!isStopping) {
+                sendKeyboardReportOnSenderThread(modifierMask, usagesSnapshot)
+            }
+        }
+    }
+
     fun sendMouseButtons(buttonsMask: Int) {
-        currentMouseButtons = buttonsMask and 0x07
-        sendMouseReport(currentMouseButtons, 0, 0)
+        if (isStopping) return
+        val masked = buttonsMask and 0x07
+        currentMouseButtons = masked
+        reportSenderHandler.post {
+            if (isStopping) return@post
+            currentMouseButtons = masked
+            // Piggyback one pending cursor step into the button transition packet so clicks
+            // land at the exact cursor coordinate in a single atomic L2CAP report.
+            val step = mouseCoalescer.pollNextStep()
+            val dx = step?.first ?: 0
+            val dy = step?.second ?: 0
+            sendMouseReportOnSenderThread(masked, dx, dy)
+            lastMouseReportUptimeMs = SystemClock.uptimeMillis()
+            if (mouseCoalescer.hasPending() && !isMouseDrainScheduled) {
+                isMouseDrainScheduled = true
+                reportSenderHandler.postAtTime(
+                    drainMouseMoveRunnable,
+                    lastMouseReportUptimeMs + MOUSE_REPORT_INTERVAL_MS
+                )
+            }
+        }
     }
 
     fun sendMouseMove(dx: Int, dy: Int) {
-        sendMouseReport(currentMouseButtons, dx, dy)
+        if (isStopping || (dx == 0 && dy == 0)) return
+        val hasPending = mouseCoalescer.accumulate(dx, dy)
+        if (hasPending && !isMouseDrainScheduled) {
+            isMouseDrainScheduled = true
+            reportSenderHandler.post(drainMouseMoveRunnable)
+        }
+    }
+
+    fun sendMouseReport(buttonsMask: Int, dx: Int, dy: Int) {
+        if (isStopping) return
+        val masked = buttonsMask and 0x07
+        reportSenderHandler.post {
+            if (!isStopping) {
+                sendMouseReportOnSenderThread(masked, dx, dy)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
-    fun sendMouseReport(buttonsMask: Int, dx: Int, dy: Int) {
+    private fun sendKeyboardReportOnSenderThread(modifierMask: Int, usages: IntArray) {
         val proxy = hidDevice ?: return
         val target = connectedDevice ?: return
         if (!hasConnectPermission()) return
-        val report = byteArrayOf(
-            (buttonsMask and 0x07).toByte(),
-            dx.coerceIn(-127, 127).toByte(),
-            dy.coerceIn(-127, 127).toByte()
-        )
+        keyboardReportBuffer.fill(0)
+        keyboardReportBuffer[0] = (modifierMask and 0xFF).toByte()
+        for (i in usages.indices) {
+            keyboardReportBuffer[2 + i] = (usages[i] and 0xFF).toByte()
+        }
         try {
-            proxy.sendReport(target, REPORT_ID_MOUSE, report)
+            proxy.sendReport(target, REPORT_ID_KEYBOARD, keyboardReportBuffer)
         } catch (_: SecurityException) {
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendMouseReportOnSenderThread(buttonsMask: Int, dx: Int, dy: Int): Boolean {
+        val proxy = hidDevice ?: return false
+        val target = connectedDevice ?: return false
+        if (!hasConnectPermission()) return false
+        mouseReportBuffer[0] = (buttonsMask and 0x07).toByte()
+        mouseReportBuffer[1] = dx.coerceIn(-127, 127).toByte()
+        mouseReportBuffer[2] = dy.coerceIn(-127, 127).toByte()
+        return try {
+            proxy.sendReport(target, REPORT_ID_MOUSE, mouseReportBuffer)
+        } catch (_: SecurityException) {
+            false
         }
     }
 
     fun releaseAll() {
         currentMouseButtons = 0
-        sendKeyboardReport(0, emptyList())
-        sendMouseReport(0, 0, 0)
+        mouseCoalescer.clear()
+        if (isStopping) return
+        reportSenderHandler.post {
+            mouseCoalescer.clear()
+            sendKeyboardReportOnSenderThread(0, IntArray(0))
+            sendMouseReportOnSenderThread(0, 0, 0)
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun stop() {
         isStopping = true
         mainHandler.removeCallbacksAndMessages(null)
-        releaseAll()
+        reportSenderHandler.removeCallbacksAndMessages(null)
+        mouseCoalescer.clear()
+        currentMouseButtons = 0
+        // Synchronously send final release before tearing down proxy.
+        sendKeyboardReportOnSenderThread(0, IntArray(0))
+        sendMouseReportOnSenderThread(0, 0, 0)
+        reportSenderThread.quitSafely()
         val proxy = hidDevice
         if (proxy != null && hasConnectPermission()) {
             try {

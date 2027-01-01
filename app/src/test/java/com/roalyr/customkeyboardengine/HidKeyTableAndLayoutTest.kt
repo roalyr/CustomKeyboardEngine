@@ -21,24 +21,49 @@ class HidKeyTableAndLayoutTest {
     @Test
     fun allDefaultHidJsonAssets_parseCleanly_andHeightsMatch() {
         val qwerty = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_qwerty_default.json"), isHidMode = true)
+        val extended = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_extended_default.json"), isHidMode = true)
         val mouse = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_mouse_default.json"), isHidMode = true)
+        val mouseButtons = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_mouse_buttons_default.json"), isHidMode = true)
         val service = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_service_default.json"), isHidMode = true)
         val clipboard = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_clipboard_default.json"), isHidMode = true)
 
         assertTrue(qwerty.getAllKeys().isNotEmpty())
-        assertEquals(4, mouse.getAllKeys().size)
-        assertEquals(10, service.getAllKeys().size)
+        assertTrue(extended.getAllKeys().isNotEmpty())
+        assertEquals(1, mouse.getAllKeys().size)
+        assertEquals(3, mouseButtons.getAllKeys().size)
+        assertEquals(11, service.getAllKeys().size)
         assertEquals(16, clipboard.getAllKeys().size)
 
-        // Keyboard, mouse, and clipboard default total logical heights match cleanly (244 DP).
-        assertEquals(244f, qwerty.totalLogicalHeight, 0.01f)
-        assertEquals(244f, mouse.totalLogicalHeight, 0.01f)
-        assertEquals(244f, clipboard.totalLogicalHeight, 0.01f)
+        // Keyboard, extended, touchpad, mouse buttons, and clipboard default heights all match (268 DP).
+        assertEquals(268f, qwerty.totalLogicalHeight, 0.01f)
+        assertEquals(268f, extended.totalLogicalHeight, 0.01f)
+        assertEquals(268f, mouse.totalLogicalHeight, 0.01f)
+        assertEquals(268f, mouseButtons.totalLogicalHeight, 0.01f)
+        assertEquals(268f, clipboard.totalLogicalHeight, 0.01f)
+
+        // Service bar renamed "Lay" -> "Layout", removed zoom keys, added sensitivity controls, and all keys are modifier-styled.
+        assertEquals("Layout", service.getAllKeys().first { it.keyCodeHID == Constants.KEYCODE_HID_CYCLE_LAYOUT }.label)
+        assertEquals("Sens-", service.getAllKeys().first { it.keyCodeHID == Constants.KEYCODE_HID_SENSITIVITY_DOWN }.label)
+        assertEquals("Sens+", service.getAllKeys().first { it.keyCodeHID == Constants.KEYCODE_HID_SENSITIVITY_UP }.label)
+        assertTrue(service.getAllKeys().all { it.isModifier == true })
+        assertTrue(service.getAllKeys().none { it.keyCodeHID == Constants.KEYCODE_HID_WIDEN_MOUSE_PANEL })
+        assertTrue(service.getAllKeys().none { it.keyCodeHID == Constants.KEYCODE_HID_NARROW_MOUSE_PANEL })
+        assertTrue(service.getAllKeys().any { it.keyCodeHID == Constants.KEYCODE_HID_SENSITIVITY_DOWN })
+        assertTrue(service.getAllKeys().any { it.keyCodeHID == Constants.KEYCODE_HID_SENSITIVITY_DISPLAY })
+        assertTrue(service.getAllKeys().any { it.keyCodeHID == Constants.KEYCODE_HID_SENSITIVITY_UP })
+
+        // Extended layout includes PrtSc, Ins, Home, PgUp, End, PgDn.
+        val extCodes = extended.getAllKeys().mapNotNull { it.keyCodeHID }.toSet()
+        listOf(70, 73, 74, 75, 77, 78).forEach { code ->
+            assertTrue("Extended layout missing HID usage $code", code in extCodes)
+        }
 
         // Every row in all HID default layouts sums to ~100 logical width.
         listOf(
             "qwerty" to qwerty,
+            "extended" to extended,
             "mouse" to mouse,
+            "mouseButtons" to mouseButtons,
             "service" to service,
             "clipboard" to clipboard
         ).forEach { (name, kb) ->
@@ -127,19 +152,36 @@ class HidKeyTableAndLayoutTest {
     }
 
     @Test
-    fun defaultMouseLayout_hasTouchpadOnTopAndThreeButtonsOnBottom() {
+    fun defaultMouseLayouts_haveFullTouchpadAndVerticalLmbRmbMmb321Stack() {
         val mouse = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_mouse_default.json"), isHidMode = true)
-        val pad = mouse.getKeyAt(50f, 90f)
+        val pad = mouse.getKeyAt(50f, 120f)
         assertNotNull(pad)
         assertEquals(Constants.KEYCODE_HID_TOUCHPAD, pad?.keyCodeHID)
-
-        val lmb = mouse.getKeyAt(10f, 200f)
-        val mmb = mouse.getKeyAt(50f, 200f)
-        val rmb = mouse.getKeyAt(90f, 200f)
-        assertEquals(Constants.KEYCODE_HID_MOUSE_LMB, lmb?.keyCodeHID)
-        assertEquals(Constants.KEYCODE_HID_MOUSE_MMB, mmb?.keyCodeHID)
-        assertEquals(Constants.KEYCODE_HID_MOUSE_RMB, rmb?.keyCodeHID)
-
+        assertTrue(pad?.label.isNullOrEmpty())
+        assertEquals(true, pad?.isModifier)
         assertFalse(HidKeyTable.isStandardHardwareKey(Constants.KEYCODE_HID_TOUCHPAD))
+
+        val buttons = CustomKeyboard.fromJson(readRawAsset("keyboard_hid_mouse_buttons_default.json"), isHidMode = true)
+        assertEquals(Constants.KEYCODE_HID_MOUSE_LMB, buttons.rows[0].keys[0].keyCodeHID)
+        assertEquals(134.0f, buttons.rows[0].keys[0].keyHeight ?: 0f, 0.01f)
+        assertEquals(Constants.KEYCODE_HID_MOUSE_RMB, buttons.rows[1].keys[0].keyCodeHID)
+        assertEquals(89.333f, buttons.rows[1].keys[0].keyHeight ?: 0f, 0.01f)
+        assertEquals(Constants.KEYCODE_HID_MOUSE_MMB, buttons.rows[2].keys[0].keyCodeHID)
+        assertEquals(44.667f, buttons.rows[2].keys[0].keyHeight ?: 0f, 0.01f)
+    }
+
+    @Test
+    fun defaultHidQwertyAndExtended_upArrowAlignsAboveDown_withDummyFnNextToUp() {
+        listOf("keyboard_hid_qwerty_default.json", "keyboard_hid_extended_default.json").forEach { file ->
+            val kb = CustomKeyboard.fromJson(readRawAsset(file), isHidMode = true)
+            val up = kb.getAllKeys().first { it.keyCodeHID == 82 }
+            val down = kb.getAllKeys().first { it.keyCodeHID == 81 }
+            assertEquals("$file up/down x", down.x, up.x, 0.05f)
+            assertEquals("$file up/down w", down.keyWidth ?: 0f, up.keyWidth ?: 0f, 0.05f)
+
+            val dummyFn = kb.rows[4].keys.last()
+            assertEquals("$file dummy Fn keyCodeHID", Constants.KEYCODE_HID_IGNORE, dummyFn.keyCodeHID)
+            assertTrue("$file dummy Fn label blank", dummyFn.label.isNullOrEmpty())
+        }
     }
 }

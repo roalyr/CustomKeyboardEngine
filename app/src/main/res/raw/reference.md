@@ -13,14 +13,16 @@ Android/media/com.roalyr.customkeyboardengine
 │   │   ├── keyboard_ua.json                # Custom layout that can be written by user
 │   │   └── ... (other layouts)
 │   ├── layouts-hid/                        # Bluetooth HID hardware keyboard layouts (any number any names)
-│   │   ├── keyboard_hid_qwerty_default.json # Default TKL/75% ANSI QWERTY HID layout
+│   │   ├── keyboard_hid_qwerty_default.json   # Default TKL/75% ANSI QWERTY HID layout
+│   │   ├── keyboard_hid_extended_default.json # Extended layout (PrtSc, Pause, Ins, Home, End, PgUp, PgDn, Menu)
 │   │   └── ... (other HID layouts)
 │   ├── layouts-service/                    # Special layouts (have strictly defined names)
 │   │   ├── keyboard_service_default.json   # Small layout to operate floating window
 │   │   ├── keyboard_clipboard_default.json # IME clipboard layout with 10 entries
-│   │   ├── keyboard_hid_service_default.json   # Top control bar for Bluetooth HID mode
-│   │   ├── keyboard_hid_mouse_default.json     # Side-by-side touchpad & mouse buttons for HID mode
-│   │   ├── keyboard_hid_clipboard_default.json # HID clipboard layout (types entries via HID)
+│   │   ├── keyboard_hid_service_default.json       # Top control bar for Bluetooth HID mode
+│   │   ├── keyboard_hid_mouse_default.json         # Side-by-side touchpad surface for HID mode
+│   │   ├── keyboard_hid_mouse_buttons_default.json # Vertical RMB/MMB/LMB stack on opposite side
+│   │   ├── keyboard_hid_clipboard_default.json     # HID clipboard layout (types entries via HID)
 └── ...
 ```
 
@@ -106,9 +108,13 @@ This means individual layouts can override settings.json values by specifying th
 | `renderedKeyGap`          | Float | 5.0                                  | Visual gap between keys on screen in pixels                |
 | `renderedRowGap`          | Float | 5.0                                  | Visual gap between rows on screen in pixels                |
 | `keyCornerRadiusFactor`   | Float | 0.1                                  | Corner radius multiplier (0.1 = 10% of key height)        |
+| `maxKeyLabelSize`         | Float | 22.0                                 | Maximum primary key label size in DP (`<= 0` disables cap)|
 | `touchCorrectionX`        | Float | 0.0                                  | Horizontal touch offset in logical pixels (positive = right) |
 | `touchCorrectionY`        | Float | 0.0                                  | Vertical touch offset in logical pixels (positive = down)    |
-| `touchpadSensitivity`     | Float | 1.5                                  | Pointer delta multiplier for the HID touchpad button (`-1004`) |
+| `touchpadSensitivity`     | Float | 1.0                                  | Pointer delta multiplier for the HID touchpad button (`-1004`) |
+| `touchpadTapToClick`      | Boolean | true                               | Tap touchpad quickly without dragging to emit an LMB click     |
+| `hidSidePanelWidthFraction` | Float | 0.14                               | Width fraction of each HID side panel (pad / mouse buttons)    |
+| `hidSidePanelInnerRatio`  | Float | 0.92                                 | Portion of each side panel used by pad/buttons (rest is gap)   |
 | `themeMode`               | Int   | 0                                    | Theme override: 0=system, 1=force dark, 2=force light        |
 | `customAccentColor`       | String| ""                                   | Custom accent color as Hex string (e.g., "#6A5ACD")          |
 
@@ -224,6 +230,9 @@ Bluetooth HID mode runs as a dedicated full-screen landscape activity (`Activity
 | `KEYCODE_HID_OPEN_CLIPBOARD`         | -1020 | Toggle HID clipboard panel                                           |
 | `KEYCODE_HID_CLIPBOARD_ENTRY`        | -1021 | Clipboard entry slot (typed to host as HID keystrokes)               |
 | `KEYCODE_HID_CLIPBOARD_ERASE`        | -1022 | Clear all clipboard entries                                          |
+| `KEYCODE_HID_SENSITIVITY_DOWN`       | -1023 | Decrease touchpad sensitivity by `0.1` (min `0.2`)                   |
+| `KEYCODE_HID_SENSITIVITY_DISPLAY`    | -1024 | Dynamic touchpad sensitivity readout key (dummy)                     |
+| `KEYCODE_HID_SENSITIVITY_UP`         | -1025 | Increase touchpad sensitivity by `0.1` (max `4.0`)                   |
 
 ### Common USB HID Usage IDs (Page `0x07`, decimal)
 

@@ -1,0 +1,43 @@
+{
+  "defaultKeyWidth": 100,
+  "defaultKeyHeight": 89.333,
+  "defaultLogicalRowGap": 0.0,
+  "rows": [
+    {
+      "defaultKeyHeight": 134.0,
+      "keys": [
+        {
+          "keyCodeHID": -1001,
+          "keyWidth": 100,
+          "label": "LMB",
+          "isModifier": true,
+          "comment": "Left Mouse Button (ratio 3)"
+        }
+      ]
+    },
+    {
+      "defaultKeyHeight": 89.333,
+      "keys": [
+        {
+          "keyCodeHID": -1003,
+          "keyWidth": 100,
+          "label": "RMB",
+          "isModifier": true,
+          "comment": "Right Mouse Button (ratio 2)"
+        }
+      ]
+    },
+    {
+      "defaultKeyHeight": 44.667,
+      "keys": [
+        {
+          "keyCodeHID": -1002,
+          "keyWidth": 100,
+          "label": "MMB",
+          "isModifier": true,
+          "comment": "Middle Mouse Button (ratio 1)"
+        }
+      ]
+    }
+  ]
+}

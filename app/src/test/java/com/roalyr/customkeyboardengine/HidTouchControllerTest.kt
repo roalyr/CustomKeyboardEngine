@@ -139,20 +139,21 @@ class HidTouchControllerTest {
     @Test
     fun touchpad_tracksBeyondBounds_preservesSubPixels_andSplitsLargeDeltas() {
         val listener = RecordingHidListener()
-        val controller = HidTouchController(HidFakeScheduler(), listener) { 1.5f }
+        val controller = HidTouchController(HidFakeScheduler(), listener, sensitivityProvider = { 1.5f })
 
         val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD, x = 0f, y = 0f, keyWidth = 50f, keyHeight = 50f)
         controller.onPointerDown(0, pad, viewX = 10f, viewY = 10f, pointerDownUptimeMillis = 0L)
 
-        // Sub-pixel accumulation: 0.5 * 1.5 = 0.75 (0 emitted, 0.75 kept), then +0.5 * 1.5 = 1.5 (1 emitted).
-        controller.onPointerMove(0, viewX = 10.5f, viewY = 10f)
+        // Sub-pixel accumulation with symmetric roundToInt():
+        // +0.3 * 1.5 = 0.45 (rounds to 0, keeps +0.45), then +0.3 * 1.5 = +0.90 (rounds to 1, keeps -0.10).
+        controller.onPointerMove(0, viewX = 10.3f, viewY = 10f)
         assertTrue(listener.mouseMoves.isEmpty())
-        controller.onPointerMove(0, viewX = 11.0f, viewY = 10f)
+        controller.onPointerMove(0, viewX = 10.6f, viewY = 10f)
         assertEquals(listOf(1 to 0), listener.mouseMoves)
 
-        // Move far outside button/view bounds: 200px * 1.5 = 300 -> split into 127, 127, 46.
+        // Move far outside button/view bounds: 200px * 1.5 - 0.10 = 299.90 -> rounds to 300 (split into 127, 127, 46).
         listener.mouseMoves.clear()
-        controller.onPointerMove(0, viewX = 211.0f, viewY = -90.0f)
+        controller.onPointerMove(0, viewX = 210.6f, viewY = -90.0f)
         val totalDx = listener.mouseMoves.sumOf { it.first }
         val totalDy = listener.mouseMoves.sumOf { it.second }
         assertEquals(300, totalDx)
@@ -232,5 +233,152 @@ class HidTouchControllerTest {
 
         aggregator.clearAll()
         assertEquals(0 to emptyList<Int>(), kbReports.last())
+    }
+
+    @Test
+    fun touchpad_tapEmitsLmbClick_andDragDoesNotClick() {
+        val scheduler = HidFakeScheduler(startTimeMs = 100L)
+        val listener = RecordingHidListener()
+        val controller = HidTouchController(
+            scheduler = scheduler,
+            listener = listener,
+            sensitivityProvider = { 1.5f },
+            tapToClickProvider = { true },
+            tapTimeoutMs = 200L,
+            tapSlopPx = 14f,
+            tapClickDurationMs = 25L
+        )
+        val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD)
+
+        // Quick tap within slop -> LMB down then LMB up after 25ms.
+        controller.onPointerDown(0, pad, viewX = 20f, viewY = 20f, pointerDownUptimeMillis = 100L)
+        scheduler.advanceTo(180L)
+        controller.onPointerMove(0, viewX = 23f, viewY = 22f)
+        controller.onPointerUp(0)
+        assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT), listener.mouseButtonReports)
+
+        scheduler.advanceTo(210L)
+        assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT, 0), listener.mouseButtonReports)
+
+        // Drag beyond slop well after double-tap window -> NO LMB click emitted.
+        scheduler.advanceTo(600L)
+        listener.mouseButtonReports.clear()
+        controller.onPointerDown(0, pad, viewX = 20f, viewY = 20f, pointerDownUptimeMillis = 600L)
+        scheduler.advanceTo(650L)
+        controller.onPointerMove(0, viewX = 50f, viewY = 20f)
+        controller.onPointerUp(0)
+        scheduler.advanceTo(750L)
+        assertTrue(listener.mouseButtonReports.isEmpty())
+    }
+
+    @Test
+    fun touchpad_tapAndDrag_holdsLmbWhileDraggingAndReleasesOnUp() {
+        val scheduler = HidFakeScheduler(startTimeMs = 100L)
+        val listener = RecordingHidListener()
+        val controller = HidTouchController(
+            scheduler = scheduler,
+            listener = listener,
+            sensitivityProvider = { 1.0f },
+            tapToClickProvider = { true },
+            tapTimeoutMs = 200L,
+            tapSlopPx = 14f,
+            tapClickDurationMs = 25L,
+            doubleTapWindowMs = 300L
+        )
+        val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD)
+
+        // Tap #1 (down at 100, up at 150)
+        controller.onPointerDown(0, pad, viewX = 10f, viewY = 10f, pointerDownUptimeMillis = 100L)
+        scheduler.advanceTo(150L)
+        controller.onPointerUp(0)
+        assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT), listener.mouseButtonReports)
+
+        // Second touch down at 260ms (within 300ms window; tap #1 already released at 175ms) -> holds LMB while dragging
+        scheduler.advanceTo(260L)
+        listener.mouseButtonReports.clear()
+        listener.mouseMoves.clear()
+        controller.onPointerDown(0, pad, viewX = 10f, viewY = 10f, pointerDownUptimeMillis = 260L)
+        scheduler.advanceTo(500L)
+        controller.onPointerMove(0, viewX = 60f, viewY = 30f)
+        assertEquals(listOf(50 to 20), listener.mouseMoves)
+        assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT), listener.mouseButtonReports)
+
+        // Release finger -> LMB released
+        controller.onPointerUp(0)
+        assertEquals(listOf(HidKeyTable.MOUSE_BUTTON_LEFT, 0), listener.mouseButtonReports)
+    }
+
+    @Test
+    fun touchpad_symmetricSubPixelRounding_eliminatesReversalDeadband_andConservesDistance() {
+        val listener = RecordingHidListener()
+        val controller = HidTouchController(HidFakeScheduler(), listener, sensitivityProvider = { 1.0f })
+        val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD)
+
+        controller.onPointerDown(0, pad, viewX = 100f, viewY = 100f, pointerDownUptimeMillis = 0L)
+        // Move +0.6px -> immediately emits +1 (rem = -0.4)
+        controller.onPointerMove(0, viewX = 100.6f, viewY = 100f)
+        assertEquals(listOf(1 to 0), listener.mouseMoves)
+
+        // Reverse by -0.6px back to 100.0 -> rawDx = -0.6 + (-0.4) = -1.0 -> immediately emits -1 (net 0!)
+        controller.onPointerMove(0, viewX = 100.0f, viewY = 100f)
+        assertEquals(listOf(1 to 0, -1 to 0), listener.mouseMoves)
+
+        // Stream 100 small 0.37px steps (= +37.0px total) -> cumulative integer steps must equal 37.
+        listener.mouseMoves.clear()
+        var x = 100.0f
+        repeat(100) {
+            x += 0.37f
+            controller.onPointerMove(0, viewX = x, viewY = 100f)
+        }
+        assertEquals(37, listener.mouseMoves.sumOf { it.first })
+    }
+
+    @Test
+    fun touchpad_ignoresStraySecondFingerWhilePrimaryFingerTracks() {
+        val scheduler = HidFakeScheduler(startTimeMs = 0L)
+        val listener = RecordingHidListener()
+        val controller = HidTouchController(
+            scheduler = scheduler,
+            listener = listener,
+            sensitivityProvider = { 1.0f },
+            tapToClickProvider = { true }
+        )
+        val pad = Key(keyCodeHID = Constants.KEYCODE_HID_TOUCHPAD)
+
+        controller.onPointerDown(0, pad, viewX = 50f, viewY = 50f, pointerDownUptimeMillis = 0L)
+        controller.onPointerMove(0, viewX = 80f, viewY = 50f) // Moved 30px
+
+        // Stray second finger touches and quickly lifts on touchpad -> must NOT move cursor or click LMB.
+        scheduler.advanceTo(40L)
+        controller.onPointerDown(1, pad, viewX = 10f, viewY = 10f, pointerDownUptimeMillis = 40L)
+        controller.onPointerMove(1, viewX = 12f, viewY = 11f)
+        scheduler.advanceTo(80L)
+        controller.onPointerUp(1)
+        scheduler.advanceTo(150L)
+
+        assertEquals(listOf(30 to 0), listener.mouseMoves)
+        assertTrue(listener.mouseButtonReports.isEmpty())
+    }
+
+    @Test
+    fun mouseMoveCoalescer_coalescesHighRateDeltas_splitsOverflow_andPreservesCongestedSteps() {
+        val coalescer = HidMouseMoveCoalescer()
+        coalescer.accumulate(90, -40)
+        coalescer.accumulate(90, -40)
+        coalescer.accumulate(20, 10) // Total pending: (200, -70)
+
+        val step1 = coalescer.pollNextStep()
+        assertEquals(127 to -70, step1)
+        assertTrue(coalescer.hasPending())
+
+        // Simulate temporary L2CAP congestion on step2 -> requeueFront preserves exact remaining delta.
+        val step2 = coalescer.pollNextStep()
+        assertEquals(73 to 0, step2)
+        coalescer.requeueFront(step2!!.first, step2.second)
+        assertTrue(coalescer.hasPending())
+
+        val retried = coalescer.pollNextStep()
+        assertEquals(73 to 0, retried)
+        assertEquals(null, coalescer.pollNextStep())
     }
 }

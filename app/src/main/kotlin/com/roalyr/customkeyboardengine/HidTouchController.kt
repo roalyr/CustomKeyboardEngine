@@ -1,6 +1,7 @@
 package com.roalyr.customkeyboardengine
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Listener receiving HID keyboard, mouse, touchpad, and local HID-service events.
@@ -117,16 +118,29 @@ internal class HidStateAggregator(
  *   just like IME service bars while filtering out all IME keycodes (`> -1000`).
  */
 internal class HidTouchController(
-    scheduler: TouchScheduler,
+    private val scheduler: TouchScheduler,
     private val listener: HidTouchListener,
-    private val sensitivityProvider: () -> Float = { Constants.DEFAULT_TOUCHPAD_SENSITIVITY }
+    private val sensitivityProvider: () -> Float = { Constants.DEFAULT_TOUCHPAD_SENSITIVITY },
+    private val tapToClickProvider: () -> Boolean = { Constants.DEFAULT_TOUCHPAD_TAP_TO_CLICK },
+    private val tapTimeoutMs: Long = Constants.TOUCHPAD_TAP_TIMEOUT_MS,
+    private val tapSlopPx: Float = Constants.TOUCHPAD_TAP_SLOP_PX,
+    private val tapClickDurationMs: Long = Constants.TOUCHPAD_TAP_CLICK_DURATION_MS,
+    private val doubleTapWindowMs: Long = Constants.TOUCHPAD_DOUBLE_TAP_WINDOW_MS
 ) {
     private sealed class ActivePointer {
         data class HardwareKey(val usage: Int) : ActivePointer()
         data class MouseButton(val buttonBit: Int) : ActivePointer()
-        class Touchpad(var lastX: Float, var lastY: Float) : ActivePointer() {
+        class Touchpad(
+            val startX: Float,
+            val startY: Float,
+            val downUptimeMs: Long,
+            var lastX: Float,
+            var lastY: Float
+        ) : ActivePointer() {
             var remX: Float = 0f
             var remY: Float = 0f
+            var movedBeyondSlop: Boolean = false
+            var isDragLockedLmb: Boolean = false
         }
         object ServiceKey : ActivePointer()
     }
@@ -135,6 +149,8 @@ internal class HidTouchController(
     private val usageRefCounts = LinkedHashMap<Int, Int>() // Preserves press order for 6KRO
     private val modifierRefCounts = mutableMapOf<Int, Int>()
     private val mouseButtonRefCounts = mutableMapOf<Int, Int>()
+    private var tapClickReleaseRunnable: Runnable? = null
+    private var lastTouchpadTapUpMs: Long = Long.MIN_VALUE
 
     private var lastModifierMask = 0
     private var lastPressedUsages: List<Int> = emptyList()
@@ -186,7 +202,30 @@ internal class HidTouchController(
             }
 
             HidKeyTable.isTouchpadCode(hidCode) -> {
-                activePointers[pointerId] = ActivePointer.Touchpad(lastX = viewX, lastY = viewY)
+                // Prevent a stray second finger or palm edge on the touchpad from hijacking deltas
+                // or firing an accidental LMB tap while a primary finger is already tracking.
+                if (activePointers.values.any { it is ActivePointer.Touchpad }) {
+                    return
+                }
+                val pad = ActivePointer.Touchpad(
+                    startX = viewX,
+                    startY = viewY,
+                    downUptimeMs = pointerDownUptimeMillis,
+                    lastX = viewX,
+                    lastY = viewY
+                )
+                if (tapToClickProvider() &&
+                    lastTouchpadTapUpMs != Long.MIN_VALUE &&
+                    (pointerDownUptimeMillis - lastTouchpadTapUpMs) <= doubleTapWindowMs
+                ) {
+                    cancelPendingTapClick()
+                    pad.isDragLockedLmb = true
+                    lastTouchpadTapUpMs = Long.MIN_VALUE
+                    mouseButtonRefCounts[HidKeyTable.MOUSE_BUTTON_LEFT] =
+                        (mouseButtonRefCounts[HidKeyTable.MOUSE_BUTTON_LEFT] ?: 0) + 1
+                    emitMouseButtonsIfChanged()
+                }
+                activePointers[pointerId] = pad
             }
 
             HidKeyTable.isHidServiceOrClipboardCode(hidCode) ||
@@ -209,14 +248,22 @@ internal class HidTouchController(
     fun onPointerMove(pointerId: Int, viewX: Float, viewY: Float) {
         val pad = activePointers[pointerId] as? ActivePointer.Touchpad ?: return
 
+        if (!pad.movedBeyondSlop) {
+            val dxFromStart = viewX - pad.startX
+            val dyFromStart = viewY - pad.startY
+            if (dxFromStart * dxFromStart + dyFromStart * dyFromStart > tapSlopPx * tapSlopPx) {
+                pad.movedBeyondSlop = true
+            }
+        }
+
         val sensitivity = sensitivityProvider().coerceAtLeast(0.05f)
         val rawDx = (viewX - pad.lastX) * sensitivity + pad.remX
         val rawDy = (viewY - pad.lastY) * sensitivity + pad.remY
         pad.lastX = viewX
         pad.lastY = viewY
 
-        val totalDx = rawDx.toInt()
-        val totalDy = rawDy.toInt()
+        val totalDx = rawDx.roundToInt()
+        val totalDy = rawDy.roundToInt()
         pad.remX = rawDx - totalDx
         pad.remY = rawDy - totalDy
 
@@ -230,12 +277,49 @@ internal class HidTouchController(
     }
 
     fun cancelAll() {
+        cancelPendingTapClick()
+        lastTouchpadTapUpMs = Long.MIN_VALUE
         activePointers.clear()
         usageRefCounts.clear()
         modifierRefCounts.clear()
         mouseButtonRefCounts.clear()
         serviceTouchController.cancelAll()
         emitKeyboardStateIfChanged()
+        emitMouseButtonsIfChanged()
+    }
+
+    private fun cancelPendingTapClick() {
+        tapClickReleaseRunnable?.let {
+            scheduler.removeCallbacks(it)
+            tapClickReleaseRunnable = null
+            decrementMouseButton(HidKeyTable.MOUSE_BUTTON_LEFT)
+        }
+    }
+
+    private fun triggerTapLmbClick() {
+        cancelPendingTapClick()
+        mouseButtonRefCounts[HidKeyTable.MOUSE_BUTTON_LEFT] =
+            (mouseButtonRefCounts[HidKeyTable.MOUSE_BUTTON_LEFT] ?: 0) + 1
+        emitMouseButtonsIfChanged()
+
+        val releaseRunnable = object : Runnable {
+            override fun run() {
+                if (tapClickReleaseRunnable !== this) return
+                tapClickReleaseRunnable = null
+                decrementMouseButton(HidKeyTable.MOUSE_BUTTON_LEFT)
+            }
+        }
+        tapClickReleaseRunnable = releaseRunnable
+        scheduler.postAtUptime(releaseRunnable, scheduler.nowUptimeMillis() + tapClickDurationMs)
+    }
+
+    private fun decrementMouseButton(buttonBit: Int) {
+        val remaining = (mouseButtonRefCounts[buttonBit] ?: 0) - 1
+        if (remaining <= 0) {
+            mouseButtonRefCounts.remove(buttonBit)
+        } else {
+            mouseButtonRefCounts[buttonBit] = remaining
+        }
         emitMouseButtonsIfChanged()
     }
 
@@ -265,7 +349,15 @@ internal class HidTouchController(
             }
 
             is ActivePointer.Touchpad -> {
-                // Nothing extra to release; stopping pointer tracking ends movement.
+                if (pointer.isDragLockedLmb) {
+                    decrementMouseButton(HidKeyTable.MOUSE_BUTTON_LEFT)
+                } else if (tapToClickProvider() &&
+                    !pointer.movedBeyondSlop &&
+                    (scheduler.nowUptimeMillis() - pointer.downUptimeMs) <= tapTimeoutMs
+                ) {
+                    lastTouchpadTapUpMs = scheduler.nowUptimeMillis()
+                    triggerTapLmbClick()
+                }
             }
 
             ActivePointer.ServiceKey -> {

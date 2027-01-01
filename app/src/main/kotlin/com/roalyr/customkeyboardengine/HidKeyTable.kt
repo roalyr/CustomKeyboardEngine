@@ -94,6 +94,7 @@ object HidKeyTable {
         put(0x50, HidHardwareKeyMeta(label = null, icon = "@drawable/ic_left_triangle_arrow", isModifier = true))
         put(0x51, HidHardwareKeyMeta(label = null, icon = "@drawable/ic_down_triangle_arrow", isModifier = true))
         put(0x52, HidHardwareKeyMeta(label = null, icon = "@drawable/ic_up_triangle_arrow", isModifier = true))
+        put(0x65, HidHardwareKeyMeta(label = "Menu", isModifier = true))
 
         // Modifier keys (0xE0..0xE7)
         put(0xE0, HidHardwareKeyMeta(label = "LCtrl", isModifier = true))

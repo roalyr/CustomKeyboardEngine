@@ -174,6 +174,7 @@ data class KeyboardSettings(
     val renderedKeyGap: Float = Constants.DEFAULT_RENDERED_KEY_GAP,
     val renderedRowGap: Float = Constants.DEFAULT_RENDERED_ROW_GAP,
     val keyCornerRadiusFactor: Float = Constants.DEFAULT_KEY_CORNER_RADIUS_FACTOR,
+    val maxKeyLabelSize: Float = Constants.DEFAULT_MAX_KEY_LABEL_SIZE,
 
     // Touch correction (pixel offset applied to touch coordinates)
     val touchCorrectionX: Float = Constants.DEFAULT_TOUCH_CORRECTION_X,
@@ -181,6 +182,9 @@ data class KeyboardSettings(
 
     // HID touchpad tuning
     val touchpadSensitivity: Float = Constants.DEFAULT_TOUCHPAD_SENSITIVITY,
+    val touchpadTapToClick: Boolean = Constants.DEFAULT_TOUCHPAD_TAP_TO_CLICK,
+    val hidSidePanelWidthFraction: Float = Constants.HID_FIXED_SIDE_PANEL_WIDTH_FRACTION,
+    val hidSidePanelInnerRatio: Float = Constants.HID_MOUSE_BUTTONS_INNER_WEIGHT,
 
     // Theme overrides
     val themeMode: Int = Constants.DEFAULT_THEME_MODE,        // 0=system, 1=dark, 2=light

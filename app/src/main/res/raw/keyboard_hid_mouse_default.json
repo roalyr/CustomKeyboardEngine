@@ -1,41 +1,16 @@
 {
   "defaultKeyWidth": 100,
-  "defaultKeyHeight": 60,
+  "defaultKeyHeight": 268,
   "rows": [
     {
-      "defaultKeyHeight": 184,
+      "defaultKeyHeight": 268,
       "keys": [
         {
           "keyCodeHID": -1004,
           "keyWidth": 100,
           "label": "",
-          "comment": "Touchpad / Trackpad drag area"
-        }
-      ]
-    },
-    {
-      "defaultKeyHeight": 60,
-      "keys": [
-        {
-          "keyCodeHID": -1001,
-          "keyWidth": 40,
-          "label": "LMB",
           "isModifier": true,
-          "comment": "Left Mouse Button"
-        },
-        {
-          "keyCodeHID": -1002,
-          "keyWidth": 20,
-          "label": "MMB",
-          "isModifier": true,
-          "comment": "Middle Mouse Button"
-        },
-        {
-          "keyCodeHID": -1003,
-          "keyWidth": 40,
-          "label": "RMB",
-          "isModifier": true,
-          "comment": "Right Mouse Button"
+          "comment": "Touchpad / Trackpad drag area (tap = LMB click)"
         }
       ]
     }

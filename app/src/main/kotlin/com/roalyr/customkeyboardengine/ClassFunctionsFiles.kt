@@ -72,6 +72,13 @@ class ClassFunctionsFiles {
                     resources
                 ),
                 copyDefaultFileAlways(
+                    "${hidDir.absolutePath}/${Constants.LAYOUT_HID_EXTENDED_DEFAULT}.json",
+                    R.raw.keyboard_hid_extended_default,
+                    context,
+                    windowManager,
+                    resources
+                ),
+                copyDefaultFileAlways(
                     "${serviceDir.absolutePath}/${Constants.LAYOUT_HID_SERVICE_DEFAULT}.json",
                     R.raw.keyboard_hid_service_default,
                     context,
@@ -81,6 +88,13 @@ class ClassFunctionsFiles {
                 copyDefaultFileAlways(
                     "${serviceDir.absolutePath}/${Constants.LAYOUT_HID_MOUSE_DEFAULT}.json",
                     R.raw.keyboard_hid_mouse_default,
+                    context,
+                    windowManager,
+                    resources
+                ),
+                copyDefaultFileAlways(
+                    "${serviceDir.absolutePath}/${Constants.LAYOUT_HID_MOUSE_BUTTONS_DEFAULT}.json",
+                    R.raw.keyboard_hid_mouse_buttons_default,
                     context,
                     windowManager,
                     resources

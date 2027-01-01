@@ -195,7 +195,18 @@ class CustomKeyboardView @JvmOverloads constructor(
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    for (i in 0 until event.pointerCount) {
+                    val historySize = event.historySize
+                    val pointerCount = event.pointerCount
+                    for (h in 0 until historySize) {
+                        for (i in 0 until pointerCount) {
+                            hidController.onPointerMove(
+                                event.getPointerId(i),
+                                event.getHistoricalX(i, h),
+                                event.getHistoricalY(i, h)
+                            )
+                        }
+                    }
+                    for (i in 0 until pointerCount) {
                         hidController.onPointerMove(event.getPointerId(i), event.getX(i), event.getY(i))
                     }
                 }
@@ -304,6 +315,7 @@ class CustomKeyboardView @JvmOverloads constructor(
         cachedPalette?.let { return it }
 
         val accentColor = ColorUtils.parseHexColor(settings.customAccentColor)
+            ?: context.applicationContext?.resolveThemeColor(android.R.attr.colorAccent, 0)?.takeIf { it != 0 }
             ?: context.resolveThemeColor(android.R.attr.colorAccent, Constants.DEFAULT_ACCENT_COLOR)
 
         val isDarkTheme = when (settings.themeMode) {
@@ -386,12 +398,48 @@ class CustomKeyboardView @JvmOverloads constructor(
             val rectKeyHeight = logicalKeyHeight - renderedRowGap
 
             keyBounds.set(rectKeyX, rectKeyY, rectKeyX + rectKeyWidth, rectKeyY + rectKeyHeight)
-            val cornerRadius = rectKeyHeight * settings.keyCornerRadiusFactor
+            val isTouchpad = key.keyCodeHID == Constants.KEYCODE_HID_TOUCHPAD
+            val cornerRadius = if (isTouchpad) {
+                (settings.defaultKeyHeight * drawScaleY) * settings.keyCornerRadiusFactor
+            } else {
+                rectKeyHeight * settings.keyCornerRadiusFactor
+            }
             val isModifier = key.isModifier == true
 
             // Draw key background
             paint.color = if (isModifier) palette.keyModifierBackgroundColor else palette.keyBackgroundColor
+            paint.alpha = 255
             canvas.drawRoundRect(keyBounds, cornerRadius, cornerRadius, paint)
+            if (isTouchpad) {
+                val inset = minOf(rectKeyWidth, rectKeyHeight) * 0.16f
+                val innerLeft = keyBounds.left + inset
+                val innerTop = keyBounds.top + inset
+                val innerRight = keyBounds.right - inset
+                val innerBottom = keyBounds.bottom - inset
+                if (innerRight > innerLeft && innerBottom > innerTop) {
+                    val arm = minOf(innerRight - innerLeft, innerBottom - innerTop) * 0.22f
+                    val prevCap = paint.strokeCap
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.strokeWidth = 2f.toPx(context)
+                    paint.color = if (isModifier) palette.keyModifierLabelTextColor else palette.keyLabelTextColor
+                    paint.alpha = 255
+                    // Top-left corner
+                    canvas.drawLine(innerLeft, innerTop, innerLeft + arm, innerTop, paint)
+                    canvas.drawLine(innerLeft, innerTop, innerLeft, innerTop + arm, paint)
+                    // Top-right corner
+                    canvas.drawLine(innerRight, innerTop, innerRight - arm, innerTop, paint)
+                    canvas.drawLine(innerRight, innerTop, innerRight, innerTop + arm, paint)
+                    // Bottom-left corner
+                    canvas.drawLine(innerLeft, innerBottom, innerLeft + arm, innerBottom, paint)
+                    canvas.drawLine(innerLeft, innerBottom, innerLeft, innerBottom - arm, paint)
+                    // Bottom-right corner
+                    canvas.drawLine(innerRight, innerBottom, innerRight - arm, innerBottom, paint)
+                    canvas.drawLine(innerRight, innerBottom, innerRight, innerBottom - arm, paint)
+                    paint.strokeCap = prevCap
+                    paint.style = Paint.Style.FILL
+                }
+            }
 
             if (!shouldRenderKey(key)) continue
 
@@ -480,8 +528,14 @@ class CustomKeyboardView @JvmOverloads constructor(
         val isClipboardKey =
             key.keyCode == Constants.KEYCODE_CLIPBOARD_ENTRY ||
                 key.keyCodeHID == Constants.KEYCODE_HID_CLIPBOARD_ENTRY
+        val effectiveTextSize = if (settings.maxKeyLabelSize > 0f) {
+            minOf(textSize, settings.maxKeyLabelSize.toPx(context))
+        } else {
+            textSize
+        }
         paint.color = if (isModifier) palette.keyModifierLabelTextColor else palette.keyLabelTextColor
-        paint.textSize = textSize
+        paint.alpha = 255
+        paint.textSize = effectiveTextSize
 
         val renderedLabel: String
         val textX: Float
@@ -512,9 +566,15 @@ class CustomKeyboardView @JvmOverloads constructor(
                 canvas.drawText(renderedLabel, textX, textY, paint)
                 canvas.restoreToCount(saveCount)
             } else {
+                val maxLabelWidth = keyBounds.width() * 0.85f
+                val measuredWidth = paint.measureText(renderedLabel)
+                if (maxLabelWidth > 0f && measuredWidth > maxLabelWidth) {
+                    paint.textSize = effectiveTextSize * (maxLabelWidth / measuredWidth)
+                }
                 canvas.drawText(renderedLabel, textX, textY, paint)
             }
         }
+        paint.alpha = 255
     }
 
     private fun shouldRenderKey(key: Key): Boolean {

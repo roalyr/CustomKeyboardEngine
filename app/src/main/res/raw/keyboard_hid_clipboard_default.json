@@ -1,6 +1,6 @@
 {
   "defaultKeyWidth": 100,
-  "defaultKeyHeight": 25,
+  "defaultKeyHeight": 27.5,
   "rows": [
     { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
     { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
@@ -12,7 +12,7 @@
     { "keys": [ { "label": "", "keyWidth": 100, "keyCodeHID": -1021 } ] },
     {
       "defaultKeyWidth": 10,
-      "defaultKeyHeight": 44,
+      "defaultKeyHeight": 48,
       "keys": [
         {
           "icon": "@drawable/ic_clipboard",
